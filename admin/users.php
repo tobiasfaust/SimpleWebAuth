@@ -8,6 +8,7 @@ $auditLog = current_audit_log_path();
 
 require_once __DIR__ . '/../common/utils.php';
 $loggedUser = get_logged_user();
+$roleCsrf = hash_hmac('sha256', 'frigate-role:' . ($_COOKIE['AUTH'] ?? ''), get_secret_key());
 
 
 function ensure_user_json(string $usersDir, string $username): array {
@@ -103,6 +104,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
         }
 
+        if ($action === 'set_frigate_role') {
+            $username = trim($_POST['username'] ?? '');
+            $role = $_POST['role'] ?? '';
+            $csrf = $_POST['csrf'] ?? '';
+            if (empty($_COOKIE['AUTH']) || !is_string($csrf) || !hash_equals($roleCsrf, $csrf)) {
+                http_response_code(403);
+                echo json_encode(['ok' => false, 'error' => 'invalid_csrf']);
+                exit;
+            }
+            if (!preg_match('/^[A-Za-z0-9._-]+$/', $username) || !in_array($role, ['admin', 'viewer'], true)) {
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'error' => 'invalid_role_or_username']);
+                exit;
+            }
+            $jsonPath = $usersDir . '/' . $username . '.json';
+            if (!is_file($jsonPath)) {
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'error' => 'user_not_found']);
+                exit;
+            }
+            $data = read_json($jsonPath);
+            if (!$data) {
+                error_log('SimpleWebAuth: unable to read user data for Frigate role update');
+                http_response_code(500);
+                echo json_encode(['ok' => false, 'error' => 'operation_failed']);
+                exit;
+            }
+            $data['frigate_role'] = $role;
+            $data['updated_at'] = time();
+            if (!write_json($jsonPath, $data)) {
+                error_log('SimpleWebAuth: unable to save Frigate role update');
+                http_response_code(500);
+                echo json_encode(['ok' => false, 'error' => 'operation_failed']);
+                exit;
+            }
+            audit($auditLog, 'ADMIN_FRIGATE_ROLE_UPDATED by=' . ($loggedUser ?: '-') . ' user=' . $username . ' role=' . $role);
+            echo json_encode(['ok' => true, 'role' => $role]);
+            exit;
+        }
+
         if ($action === 'set_expiry') {
                 $username = trim($_POST['username'] ?? '');
                 $seconds = (int)($_POST['seconds'] ?? 0);
@@ -191,7 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 purge_expired_tokens($tokensDir);
                 $t = bin2hex(random_bytes(16));
                 $exp = time() + 900; // Token gültig für 15 Minuten
-                $tokenData = ['user' => $username, 'exp' => $exp];
+                $tokenData = ['user' => $username, 'exp' => $exp, 'kind' => 'login'];
                 file_put_contents($tokensDir . '/' . $t . '.json', json_encode($tokenData), LOCK_EX);
                 audit($auditLog, 'ADMIN_TOKEN_CREATED user=' . $username);
                 $link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://')
@@ -276,10 +317,11 @@ foreach ($jsonFiles as $jsonFile) {
                         <th>Passwort</th>
                         <th>Email</th>
                         <th>Cookie-Ablauf (Sek.)</th>
+                        <th>Frigate-Rolle</th>
                         <th>Aktionen</th>
                 </tr>
                     <?php if (empty($users)): ?>
-                        <tr><td colspan="5">Keine Benutzer vorhanden.</td></tr>
+                        <tr><td colspan="6">Keine Benutzer vorhanden.</td></tr>
                 <?php else: foreach ($users as $u): ?>
                         <tr data-user="<?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?>" data-enabled="<?= isset($u['enabled']) ? (int)$u['enabled'] : 1 ?>">
                                 <td><?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?></td>
@@ -308,6 +350,12 @@ foreach ($jsonFiles as $jsonFile) {
                                 <td>
                                     <span class="expiry-view" data-role="expiry-view"><?=(int)($u['cookie_exp_seconds'] ?? (60*60*24*30))?></span>
                                     <input class="expiry-edit" data-role="expiry-edit" type="number" min="60" max="31536000" step="60" value="<?= (int)($u['cookie_exp_seconds'] ?? (60*60*24*30)) ?>" style="display:none;" />
+                                </td>
+                                <td>
+                                    <select class="frigate-role" aria-label="Frigate-Rolle">
+                                        <option value="viewer" <?= ($u['frigate_role'] ?? 'viewer') === 'viewer' ? 'selected' : '' ?>>Viewer</option>
+                                        <option value="admin" <?= ($u['frigate_role'] ?? 'viewer') === 'admin' ? 'selected' : '' ?>>Admin</option>
+                                    </select>
                                 </td>
                                 <td>
                                     <button class="btn-qr">QR-Code</button>
@@ -387,6 +435,8 @@ foreach ($jsonFiles as $jsonFile) {
 </div>
 
 <script>
+const frigateRoleCsrf = <?= json_encode($roleCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+
 function showToast(msg, ok=true) {
     const t = document.getElementById('toast');
     t.textContent = msg;
@@ -402,6 +452,27 @@ function post(action, body) {
     const target = window.location.pathname; // immer zur aktuellen Seite posten (ohne Query)
     return fetch(target, { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json());
 }
+
+document.querySelectorAll('.frigate-role').forEach(select => {
+    let previous = select.value;
+    select.addEventListener('change', () => {
+        const role = select.value;
+        const username = select.closest('tr[data-user]').getAttribute('data-user');
+        select.disabled = true;
+        post('set_frigate_role', { username, role, csrf: frigateRoleCsrf }).then(resp => {
+            if (resp && resp.ok) {
+                previous = resp.role;
+                showToast('Frigate-Rolle gespeichert.', true);
+            } else {
+                select.value = previous;
+                showToast('Frigate-Rolle konnte nicht gespeichert werden.', false);
+            }
+        }).catch(() => {
+            select.value = previous;
+            showToast('Frigate-Rolle konnte nicht gespeichert werden.', false);
+        }).finally(() => { select.disabled = false; });
+    });
+});
 
 // Email inline edit
 document.querySelectorAll('tr[data-user]').forEach(row => {

@@ -2,10 +2,11 @@
 <?php
 // Long-running RewriteMap program to validate the AUTH cookie per request in vhost configuration.
 // Input: a single line (the full Cookie header)
-// Output: "OK" if valid, otherwise "BAD"
+// Output: "OK" if valid, otherwise "BAD". --frigate also returns the user and role.
 
 $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
+$frigateMode = in_array('--frigate', $argv, true);
 
 $logFile = __DIR__ . '/audit/' . date('Y-m-d') . '.log';
 $secretFile = __DIR__ . '/secret.key';
@@ -99,8 +100,17 @@ while (($line = fgets(STDIN)) !== false) {
                         $raw = file_get_contents($userJsonPath);
                         $userData = json_decode($raw, true);
                     }
-                    if (is_array($userData) && (int)$userData['enabled'] === 1) {
-                        $result = 'OK';
+                    if (is_array($userData) && (int)($userData['enabled'] ?? 0) === 1) {
+                        if ($frigateMode) {
+                            $role = $userData['frigate_role'] ?? 'viewer';
+                            if (in_array($role, ['admin', 'viewer'], true)) {
+                                $result = 'OK:' . $user . ':' . $role;
+                            } else {
+                                deny($logFile, 'invalid_frigate_role user=' . $user, $ip);
+                            }
+                        } else {
+                            $result = 'OK';
+                        }
                     } else {
                         deny($logFile, 'user_disabled user=' . $user . ' target=' . $requestUri, $ip);
                     }

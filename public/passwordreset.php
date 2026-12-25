@@ -48,7 +48,7 @@ if (!is_file($tokenFile)) {
     exit;
 }
 $payload = json_decode(file_get_contents($tokenFile), true) ?: [];
-if (($payload['kind'] ?? 'password_reset') !== 'password_reset') {
+if (($payload['kind'] ?? '') !== 'password_reset') {
     render_message('Ungültiger Token-Typ.');
     exit;
 }
@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $userFile = __DIR__ . '/../users/' . $user . '.json';
     if (!is_file($userFile)) {
-        render_message('Nutzerkonto nicht gefunden.');
+        render_message('Ungültiger oder abgelaufener Link.');
         exit;
     }
     $data = json_decode(file_get_contents($userFile), true) ?: [];

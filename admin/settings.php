@@ -95,7 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Try to load PHPMailer via Composer autoload
             $autoloadLoaded = require_composer_autoload();
             if (!$autoloadLoaded || !class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
-                $error = 'PHPMailer ist nicht installiert. Bitte via Composer installieren: composer require phpmailer/phpmailer';
+                $error = 'E-Mail konnte nicht gesendet werden. Bitte prüfen Sie das Serverprotokoll.';
+                error_log('SimpleWebAuth: PHPMailer is unavailable for test email');
             } else {
                 try {
                     $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
@@ -126,7 +127,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $message = 'Test-E-Mail wurde versendet an ' . htmlspecialchars($test_to, ENT_QUOTES, 'UTF-8') . '.';
                     @file_put_contents($logFile, date('c') . ' SETTINGS_TEST_EMAIL ok to=' . $test_to . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 } catch (Throwable $ex) {
-                    $error = 'Senden fehlgeschlagen: ' . $ex->getMessage();
+                    $error = 'E-Mail konnte nicht gesendet werden. Bitte prüfen Sie das Serverprotokoll.';
+                    error_log('SimpleWebAuth test email failed: ' . $ex->getMessage());
                     @file_put_contents($logFile, date('c') . ' SETTINGS_TEST_EMAIL error=' . str_replace("\n", ' ', $ex->getMessage()) . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 }
             }

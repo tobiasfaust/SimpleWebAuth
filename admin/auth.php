@@ -1,67 +1,62 @@
 <?php
-// setzt das persistente cookie 
 require_once __DIR__ . '/../common/utils.php';
 
-$token = $_GET['token'] ?? '';
-$file = TOKENS_DIR . '/' . $token . '.json';
 $logFile = current_audit_log_path();
-$secret = get_secret_key();
 
-if(!file_exists($file)){
-    file_put_contents(
-      $logFile,
-      date('c') . " INVALID_TOKEN ip=" . $_SERVER['REMOTE_ADDR'] . "\n",
-      FILE_APPEND | LOCK_EX
-    );
+function deny_magic_link(string $logFile, string $reason): void {
+    audit($logFile, 'LOGIN_DENIED reason=' . $reason);
     http_response_code(403);
-    exit('Ungültiger Magic-Link'.$file);
+    exit('Ungültiger oder abgelaufener Link.');
 }
-$data = json_decode(file_get_contents($file), true);
 
+$token = $_GET['token'] ?? '';
+if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/', $token)) {
+    deny_magic_link($logFile, 'invalid_token');
+}
+$file = TOKENS_DIR . '/' . $token . '.json';
+if (!is_file($file)) {
+    deny_magic_link($logFile, 'invalid_token');
+}
+$data = read_json($file);
+if (!$data) {
+    error_log('SimpleWebAuth: unable to read magic-link token');
+    deny_magic_link($logFile, 'invalid_token');
+}
+$user = $data['user'] ?? null;
+$expiry = $data['exp'] ?? null;
+if (!is_string($user) || !preg_match('/^[A-Za-z0-9._-]+$/', $user)
+    || (!is_int($expiry) && !(is_string($expiry) && ctype_digit($expiry)))
+    || (array_key_exists('kind', $data) && $data['kind'] !== 'login')) {
+    deny_magic_link($logFile, 'invalid_token');
+}
+if ((int)$expiry <= time()) {
+    if (!unlink($file)) error_log('SimpleWebAuth: unable to remove expired magic-link token');
+    deny_magic_link($logFile, 'expired_token');
+}
 
+$userJson = read_json(USERS_DIR . '/' . $user . '.json');
+if (!$userJson || (int)($userJson['enabled'] ?? 0) !== 1) {
+    if (!unlink($file)) error_log('SimpleWebAuth: unable to remove denied magic-link token');
+    deny_magic_link($logFile, 'user_unavailable');
+}
 
-/* 
-//Cookie setzen für 30 Tage
-$session = base64_encode(json_encode([
-    'user'=>$data['user'],
-    'exp'=>time()+60*60*24*30
-]));
-setcookie('AUTH',$session,[
-    'expires'=>time()+60*60*24*30,
-    'path'=>'/',
-    'secure'=>true,
-    'httponly'=>true,
-    'samesite'=>'Strict'
-]);
-*/
-
-// Cookie-Ablauf aus users/<user>.json lesen
-$userJsonPath = USERS_DIR . '/' . $data['user'] . '.json';
-$userJson = [];
-if (is_file($userJsonPath)) {
-    $userJson = json_decode(file_get_contents($userJsonPath), true) ?: [];
+$secret = get_secret_key();
+if ($secret === '') {
+    error_log('SimpleWebAuth: secret key unavailable for magic-link login');
+    http_response_code(503);
+    exit('Anmeldung derzeit nicht möglich.');
 }
 $cookieExpSeconds = (int)($userJson['cookie_exp_seconds'] ?? (60*60*24*30));
 if ($cookieExpSeconds < 60) { $cookieExpSeconds = 60; }
 if ($cookieExpSeconds > 60*60*24*365) { $cookieExpSeconds = 60*60*24*365; }
 
-// Nutzerstatus prüfen (enabled)
-$userJsonPath = USERS_DIR . '/' . $data['user'] . '.json';
-$userJson = is_file($userJsonPath) ? (json_decode(file_get_contents($userJsonPath), true) ?: []) : [];
-if (isset($userJson['enabled']) && (int)$userJson['enabled'] === 0) {
-     // Token einmalig verbrauchen, dann verweigern
-     @unlink($file);
-     file_put_contents(
-          $logFile,
-          date('c') . " LOGIN_DENIED_DISABLED user=" . $data['user'] . " ip=" . $_SERVER['REMOTE_ADDR'] . "\n",
-          FILE_APPEND | LOCK_EX
-     );
-     http_response_code(403);
-     exit('Konto ist deaktiviert.');
+if (!unlink($file)) {
+    error_log('SimpleWebAuth: unable to consume magic-link token');
+    deny_magic_link($logFile, 'token_consumption_failed');
 }
 
 $payload = [
-    'user' => $data['user'],
+    'user' => $user,
     'exp'  => time() + $cookieExpSeconds
 ];
 
@@ -83,13 +78,10 @@ setcookie('AUTH', $session, [
     'samesite' => 'Strict'
 ]);
 
-// Token löschen (One-Time)
-unlink($file);
-
 // Audit log
 file_put_contents(
     $logFile,
-    date('c') . " LOGIN user=" . $data['user'] . " ip=" . $_SERVER['REMOTE_ADDR'] . "\n",
+    date('c') . " LOGIN user=" . $user . " ip=" . $_SERVER['REMOTE_ADDR'] . "\n",
     FILE_APPEND | LOCK_EX
 );
 

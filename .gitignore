@@ -9,6 +9,7 @@ users/*.json
 users/*key
 tokens/*
 admin/*.json
+apache-conf-links
 
 # User-specific files
 *.rsuser

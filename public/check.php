@@ -40,104 +40,114 @@ $target = isset($_GET['return']) ? $_GET['return'] : ($_POST['return'] ?? '/fhem
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Forgot password flow
     if (isset($_POST['action']) && $_POST['action'] === 'forgot') {
+        $forgotMessage = 'Falls ein entsprechendes Konto existiert und E-Mail-Zustellung möglich ist, erhalten Sie eine Nachricht.';
         $username = trim($_POST['username'] ?? '');
         if ($username === '' || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
-            render_login($target, 'Bitte zuerst gültigen Benutzernamen eingeben.');
+            render_login($target, $forgotMessage);
             exit;
         }
 
         $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
         if (!is_file($userJsonPath)) {
-            // Privatsphäre: keine Differenzierung ob existiert
-            render_login($target, 'Wenn ein Konto existiert, wurde eine E-Mail gesendet.');
+            audit($logFile, 'PASSWORD_RESET_DENIED reason=user_unavailable');
+            render_login($target, $forgotMessage);
             exit;
         }
-        $userData = json_decode(file_get_contents($userJsonPath), true) ?: [];
+        $userData = read_json($userJsonPath);
+        if (!$userData || (int)($userData['enabled'] ?? 0) !== 1) {
+            audit($logFile, 'PASSWORD_RESET_DENIED reason=user_unavailable user=' . $username);
+            render_login($target, $forgotMessage);
+            exit;
+        }
         $to = (string)($userData['email'] ?? '');
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            render_login($target, 'Kein gültige E-Mail hinterlegt. Bitte Admin kontaktieren.');
+            audit($logFile, 'PASSWORD_RESET_DENIED reason=email_unavailable user=' . $username);
+            render_login($target, $forgotMessage);
             exit;
         }
 
-        // Create short-lived token (15 minutes)
-        $token = bin2hex(random_bytes(16));
-        $exp = time() + 15 * 60;
-        $tokenFile = __DIR__ . '/../tokens/' . $token . '.json';
-        $payload = [
-            'user' => $username,
-            'exp' => $exp,
-            'kind' => 'password_reset'
-        ];
-        file_put_contents($tokenFile, json_encode($payload, JSON_UNESCAPED_SLASHES));
-        file_put_contents($logFile, date('c') . ' PASSWORD_RESET_TOKEN_CREATED user=' . $username . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
+        try {
+            $token = bin2hex(random_bytes(16));
+            $exp = time() + 15 * 60;
+            $tokenFile = __DIR__ . '/../tokens/' . $token . '.json';
+            $payload = [
+                'user' => $username,
+                'exp' => $exp,
+                'kind' => 'password_reset'
+            ];
+            if (file_put_contents($tokenFile, json_encode($payload, JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+                throw new RuntimeException('Unable to write password reset token');
+            }
+            audit($logFile, 'PASSWORD_RESET_TOKEN_CREATED user=' . $username);
+            purge_expired_tokens(TOKENS_DIR);
 
-        // Abgelaufene Tokens entfernen (shared util)
-        purge_expired_tokens(TOKENS_DIR);
+            $settings = read_json_assoc(SETTINGS_PATH);
+            $emailCfg = $settings['email'] ?? [];
+            $resetLink = (isset($_SERVER['REQUEST_SCHEME']) ? $_SERVER['REQUEST_SCHEME'] : 'https') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/auth/passwordreset.php?token=' . urlencode($token);
+            $subject = 'Passwort zurücksetzen';
+            $textBody = "Sie erhalten diese E-Mail, weil die Funktion 'Passwort vergessen' auf SimpleWebAuth verwendet wurde.\n\n".
+                   "Der Link ist 15 Minuten gültig.\n\n".
+                   "Klicken Sie hier, um Ihr Passwort zurückzusetzen:\n" . $resetLink . "\n\n".
+                   "Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.";
+            $htmlBody = '<!doctype html><html lang="de"><head><meta charset="utf-8">'
+                  . '</head><body style="font-family:Arial,Segoe UI,Helvetica,Arial,sans-serif;line-height:1.5;color:#222">'
+                  . '<h2 style="margin:0 0 12px;color:#0a246a">Passwort zurücksetzen</h2>'
+                  . '<p>Sie erhalten diese E-Mail, weil die Funktion <strong>„Passwort vergessen“</strong> auf SimpleWebAuth verwendet wurde.</p>'
+                  . '<p>Der Link ist <strong>15 Minuten</strong> gültig.</p>'
+                  . '<p style="margin:16px 0"><a href="' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '" style="display:inline-block;padding:10px 14px;background:#1f3b73;color:#fff;text-decoration:none;border-radius:6px">Passwort jetzt zurücksetzen</a></p>'
+                  . '<p>Alternativ können Sie diesen Link kopieren und in Ihren Browser einfügen:<br>'
+                  . '<span style="font-size:13px;color:#555">' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '</span></p>'
+                  . '<hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0">'
+                  . '<p style="font-size:13px;color:#666">Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.</p>'
+                  . '</body></html>';
 
-        // Send email using settings (root-level settings.json)
-        $settings = read_json_assoc(SETTINGS_PATH);
-        $emailCfg = $settings['email'] ?? [];
-        $resetLink = (isset($_SERVER['REQUEST_SCHEME']) ? $_SERVER['REQUEST_SCHEME'] : 'https') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/auth/passwordreset.php?token=' . urlencode($token);
-        $subject = 'Passwort zurücksetzen';
-        $textBody = "Sie erhalten diese E-Mail, weil die Funktion 'Passwort vergessen' auf SimpleWebAuth verwendet wurde.\n\n".
-               "Der Link ist 15 Minuten gültig.\n\n".
-               "Klicken Sie hier, um Ihr Passwort zurückzusetzen:\n" . $resetLink . "\n\n".
-               "Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.";
-        $htmlBody = '<!doctype html><html lang="de"><head><meta charset="utf-8">'
-              . '</head><body style="font-family:Arial,Segoe UI,Helvetica,Arial,sans-serif;line-height:1.5;color:#222">'
-              . '<h2 style="margin:0 0 12px;color:#0a246a">Passwort zurücksetzen</h2>'
-              . '<p>Sie erhalten diese E-Mail, weil die Funktion <strong>„Passwort vergessen“</strong> auf SimpleWebAuth verwendet wurde.</p>'
-              . '<p>Der Link ist <strong>15 Minuten</strong> gültig.</p>'
-              . '<p style="margin:16px 0"><a href="' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '" style="display:inline-block;padding:10px 14px;background:#1f3b73;color:#fff;text-decoration:none;border-radius:6px">Passwort jetzt zurücksetzen</a></p>'
-              . '<p>Alternativ können Sie diesen Link kopieren und in Ihren Browser einfügen:<br>'
-              . '<span style="font-size:13px;color:#555">' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '</span></p>'
-              . '<hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0">'
-              . '<p style="font-size:13px;color:#666">Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.</p>'
-              . '</body></html>';
-
-        $mailSent = false;
-        require_composer_autoload();
-        if (class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
-            try {
+            require_composer_autoload();
+            if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
+                throw new RuntimeException('PHPMailer is unavailable');
+            }
             $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
-                $mailer->isSMTP();
-                $mailer->Host = (string)($emailCfg['smtp_host'] ?? '');
-                $mailer->Port = (int)($emailCfg['smtp_port'] ?? 587);
-                $sec = (string)($emailCfg['smtp_secure'] ?? 'tls');
-                if ($sec === 'tls' || $sec === 'ssl') { $mailer->SMTPSecure = $sec; }
-                $mailer->SMTPAuth = ((string)($emailCfg['smtp_username'] ?? '') !== '' || (string)($emailCfg['smtp_password'] ?? '') !== '');
-                $mailer->Username = (string)($emailCfg['smtp_username'] ?? '');
-                $mailer->Password = (string)($emailCfg['smtp_password'] ?? '');
-                $mailer->CharSet = 'UTF-8';
+            $mailer->isSMTP();
+            $mailer->Host = (string)($emailCfg['smtp_host'] ?? '');
+            $mailer->Port = (int)($emailCfg['smtp_port'] ?? 587);
+            $sec = (string)($emailCfg['smtp_secure'] ?? 'tls');
+            if ($sec === 'tls' || $sec === 'ssl') { $mailer->SMTPSecure = $sec; }
+            $mailer->SMTPAuth = ((string)($emailCfg['smtp_username'] ?? '') !== '' || (string)($emailCfg['smtp_password'] ?? '') !== '');
+            $mailer->Username = (string)($emailCfg['smtp_username'] ?? '');
+            $mailer->Password = (string)($emailCfg['smtp_password'] ?? '');
+            $mailer->CharSet = 'UTF-8';
 
-                $from = (string)($emailCfg['from_address'] ?? '');
-                if ($from === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
-                    $from = filter_var((string)($emailCfg['smtp_username'] ?? ''), FILTER_VALIDATE_EMAIL) ? (string)$emailCfg['smtp_username'] : 'no-reply@localhost';
-                }
-                $fromName = (string)($emailCfg['from_name'] ?? 'SimpleWebAuth');
-                $mailer->setFrom($from, $fromName);
-                $mailer->addAddress($to);
-                $mailer->Subject = $subject;
-                $mailer->isHTML(true);
-                $mailer->Body = $htmlBody;
-                $mailer->AltBody = $textBody;
-                $mailer->send();
-                $mailSent = true;
-            } catch (Throwable $ex) {
-                file_put_contents($logFile, date('c') . ' PASSWORD_RESET_EMAIL_ERROR user=' . $username . ' err=' . str_replace("\n", ' ', $ex->getMessage()) . "\n", FILE_APPEND | LOCK_EX);
+            $from = (string)($emailCfg['from_address'] ?? '');
+            if ($from === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+                $from = filter_var((string)($emailCfg['smtp_username'] ?? ''), FILTER_VALIDATE_EMAIL) ? (string)$emailCfg['smtp_username'] : 'no-reply@localhost';
+            }
+            $fromName = (string)($emailCfg['from_name'] ?? 'SimpleWebAuth');
+            $mailer->setFrom($from, $fromName);
+            $mailer->addAddress($to);
+            $mailer->Subject = $subject;
+            $mailer->isHTML(true);
+            $mailer->Body = $htmlBody;
+            $mailer->AltBody = $textBody;
+            $mailer->send();
+            audit($logFile, 'PASSWORD_RESET_EMAIL_SENT user=' . $username);
+        } catch (Throwable $ex) {
+            error_log('SimpleWebAuth password reset failed: ' . $ex->getMessage());
+            audit($logFile, 'PASSWORD_RESET_EMAIL_ERROR user=' . $username . ' err=' . str_replace(["\r", "\n"], ' ', $ex->getMessage()));
+            if (isset($tokenFile) && is_file($tokenFile) && !unlink($tokenFile)) {
+                error_log('SimpleWebAuth: unable to remove unsent password reset token');
             }
         }
-
-        if ($mailSent) {
-            file_put_contents($logFile, date('c') . ' PASSWORD_RESET_EMAIL_SENT user=' . $username . "\n", FILE_APPEND | LOCK_EX);
-            render_login($target, 'E-Mail gesendet. Bitte prüfen Sie Ihr Postfach.');
-        } else {
-            render_login($target, 'E-Mail konnte nicht gesendet werden. Bitte Admin kontaktieren.');
-        }
+        render_login($target, $forgotMessage);
         exit;
     }
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
+
+    if ($secret === '') {
+        error_log('SimpleWebAuth: secret key unavailable for password login');
+        http_response_code(503);
+        render_login($target, 'Anmeldung derzeit nicht möglich.');
+        exit;
+    }
 
     if ($username === '' || $password === '' || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
         deny($logFile, 'invalid_credentials');
@@ -149,8 +159,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
     $userData = is_file($userJsonPath) ? (json_decode(file_get_contents($userJsonPath), true) ?: []) : [];
     $hash = isset($userData['password_hash']) ? (string)$userData['password_hash'] : '';
+    $dummyHash = '$2y$10$YSETlqkcm6Ld7PPnE6rVTeMwSqJW3x5W05X79Q3TzUAkkB2WDFjgG';
+    $passwordMatches = password_verify($password, $hash !== '' ? $hash : $dummyHash);
 
-    if (!$hash || !password_verify($password, $hash)) {
+    if (!$hash || !$passwordMatches) {
         deny($logFile, 'invalid_credentials');
         render_login($target, 'Passwort falsch.');
         exit;
@@ -164,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Nutzerstatus prüfen
     if (isset($userData['enabled']) && (int)$userData['enabled'] === 0) {
         deny($logFile, 'user_disabled user=' . $username);
-        render_login($target, 'Konto ist deaktiviert.');
+        render_login($target, 'Passwort falsch.');
         exit;
     }
 

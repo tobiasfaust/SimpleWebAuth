@@ -1,5 +1,7 @@
 <?php
 // Common utilities shared across admin and public scripts
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 $__ROOT = dirname(__DIR__);
 const ROOT_DIR = __DIR__ . '/..';
 const USERS_DIR = ROOT_DIR . '/users';
