@@ -117,6 +117,20 @@ Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 - Magic-Link Token einmalig (5-15 Minuten gültig)
 - Passwort-Reset-Anfragen geben nicht preis, ob ein Benutzer existiert; Fehler
   bei der Zustellung stehen im Serverprotokoll bzw. Audit-Log.
+- Nach fünf fehlgeschlagenen Passwortanmeldungen wird die vom Webserver
+  gemeldete Client-IP für fünf Minuten gesperrt. Auch unbekannte und
+  deaktivierte Benutzer zählen dazu. Während der Sperre zeigt das
+  Login-Formular beim Absenden die verbleibende Zeit; bestehende Cookies,
+  QR-Anmeldungen und Passwort-Reset-Anfragen sind nicht betroffen.
+  Nach Ablauf beginnt eine neue Serie mit fünf Versuchen. Eine erfolgreiche
+  Anmeldung vor der nächsten Sperre setzt den Zähler zurück. Benutzer hinter
+  derselben IP sind gemeinsam betroffen. `X-Forwarded-For` wird nicht direkt ausgewertet:
+  Hinter einem Proxy muss Apache die Client-IP ausschließlich von
+  vertrauenswürdigen Proxys übernehmen.
+- Der Webserver muss im `audit/`-Verzeichnis Sperrdateien anlegen und
+  aktualisieren können. Die Dateien bleiben pro IP bestehen; bei einem
+  Speicherfehler wird die Passwortanmeldung sicherheitshalber verweigert und
+  der Fehler serverseitig protokolliert.
 - In der produktiven PHP-Konfiguration `display_errors = Off`,
   `display_startup_errors = Off` und `log_errors = On` setzen. Das PHP- und
   Apache-Fehlerprotokoll muss für Unbefugte unzugänglich sein.

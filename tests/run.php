@@ -85,7 +85,7 @@ function resetFixture(): void {
     ]);
 }
 
-function request(string $path, ?array $post = null, ?string $cookie = null): array {
+function request(string $path, ?array $post = null, ?string $cookie = null, ?string $sourceIp = null, array $extraHeaders = []): array {
     global $baseUrl;
     $headers = ['Connection: close'];
     if ($cookie !== null) $headers[] = 'Cookie: ' . $cookie;
@@ -95,8 +95,10 @@ function request(string $path, ?array $post = null, ?string $cookie = null): arr
         $headers[] = 'Content-Type: application/x-www-form-urlencoded';
         $options['content'] = http_build_query($post);
     }
-    $options['header'] = implode("\r\n", $headers);
-    $body = file_get_contents($baseUrl . $path, false, stream_context_create(['http' => $options]));
+    $options['header'] = implode("\r\n", array_merge($headers, $extraHeaders));
+    $context = ['http' => $options];
+    if ($sourceIp !== null) $context['socket'] = ['bindto' => $sourceIp . ':0'];
+    $body = file_get_contents($baseUrl . $path, false, stream_context_create($context));
     if ($body === false || empty($http_response_header)) throw new RuntimeException('HTTP request failed: ' . $path);
     if (!preg_match('/^HTTP\/\S+ (\d{3})/', $http_response_header[0], $match)) {
         throw new RuntimeException('Invalid HTTP response');
@@ -274,6 +276,110 @@ try {
         equals($bad['body'], $disabled['body'], 'Disabled login disclosed account status');
         $unknown = request('/public/check.php', ['username' => 'unknown', 'password' => 'wrong']);
         equals($bad['body'], $unknown['body'], 'Unknown login disclosed account status');
+    });
+
+    testCase('Password lockout is per IP and allows five new attempts after expiry', function () use ($fixture) {
+        writeData($fixture . '/users/bob.json', [
+            'enabled' => 0, 'password_hash' => password_hash('GoodPass1!', PASSWORD_DEFAULT),
+        ]);
+        $failures = [
+            ['username' => 'alice', 'password' => 'wrong'],
+            ['username' => 'unknown', 'password' => 'wrong'],
+            ['username' => ['alice'], 'password' => 'wrong'],
+            ['username' => 'bob', 'password' => 'GoodPass1!'],
+        ];
+        foreach ($failures as $failure) {
+            $response = request('/public/check.php', $failure);
+            expect(str_contains($response['body'], 'Passwort falsch.'), 'Premature lockout');
+        }
+        $response = request('/public/check.php', ['username' => 'alice', 'password' => 'wrong']);
+        expect(preg_match('/in (\d+) Sekunden erneut/', $response['body'], $match) === 1, 'Fifth failure did not lock');
+        expect((int)$match[1] >= 298 && (int)$match[1] <= 300, 'Incorrect initial lockout duration');
+        expect(!str_contains($response['body'], 'Passwort falsch.'), 'Lockout showed password error');
+        expect(empty($response['headers']['set-cookie']), 'Lockout set a cookie');
+
+        $page = request('/public/check.php');
+        expect(str_contains($page['body'], '<form') && !str_contains($page['body'], 'Anmeldung gesperrt'), 'GET did not show normal login');
+        $blocked = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!'], null, null, ['X-Forwarded-For: 192.0.2.1']);
+        expect(str_contains($blocked['body'], 'Anmeldung gesperrt.'), 'Correct password bypassed lockout');
+        expect(empty($blocked['headers']['set-cookie']), 'Blocked login set a cookie');
+        $otherIp = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!'], null, '127.0.0.2');
+        equals(302, $otherIp['status'], 'Another IP was locked');
+        $forgot = request('/public/check.php', ['action' => 'forgot', 'username' => 'unknown']);
+        expect(str_contains($forgot['body'], 'Falls ein entsprechendes Konto existiert'), 'Lockout blocked password reset');
+
+        $stateFile = $fixture . '/audit/login-attempts-' . hash('sha256', '127.0.0.1') . '.json';
+        $state = readData($stateFile);
+        $state['locked_until'] = time() + 65;
+        writeData($stateFile, $state);
+        $blocked = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!']);
+        expect(preg_match('/in (\d+) Sekunden erneut/', $blocked['body'], $match) === 1, 'Remaining time missing');
+        expect((int)$match[1] >= 63 && (int)$match[1] <= 65, 'Remaining time was reset or incorrect');
+
+        $state['locked_until'] = time() - 1;
+        writeData($stateFile, $state);
+        for ($i = 0; $i < 4; $i++) {
+            $response = request('/public/check.php', ['username' => 'alice', 'password' => 'wrong']);
+            expect(str_contains($response['body'], 'Passwort falsch.'), 'Premature lockout after expiry');
+        }
+        $relocked = request('/public/check.php', ['username' => 'alice', 'password' => 'wrong']);
+        expect(str_contains($relocked['body'], 'Anmeldung gesperrt.'), 'Fifth new failure did not relock');
+        $blocked = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!']);
+        expect(str_contains($blocked['body'], 'Anmeldung gesperrt.'), 'Correct password bypassed renewed lockout');
+        expect(empty($blocked['headers']['set-cookie']), 'Renewed lockout set a cookie');
+        $state = readData($stateFile);
+        $state['locked_until'] = time() - 1;
+        writeData($stateFile, $state);
+        $login = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!']);
+        equals(302, $login['status'], 'Correct password after expiry was rejected');
+        expect(!fileExists($stateFile), 'Successful login did not reset failures');
+        for ($i = 0; $i < 4; $i++) {
+            $response = request('/public/check.php', ['username' => 'unknown', 'password' => 'wrong']);
+            expect(str_contains($response['body'], 'Passwort falsch.'), 'Failures were not reset');
+        }
+        $login = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!']);
+        equals(302, $login['status'], 'Successful fifth attempt was rejected');
+        for ($i = 0; $i < 4; $i++) {
+            $response = request('/public/check.php', ['username' => 'alice', 'password' => 'wrong']);
+            expect(str_contains($response['body'], 'Passwort falsch.'), 'Successful login did not reset the attempt counter');
+        }
+        $response = request('/public/check.php', ['username' => 'alice', 'password' => 'wrong']);
+        expect(str_contains($response['body'], 'Anmeldung gesperrt.'), 'Fifth failure after success did not lock');
+    });
+
+    testCase('Concurrent failures cannot bypass the IP lockout', function () use ($fixture) {
+        $ip = '192.0.2.90';
+        $script = 'require $argv[1] . "/common/utils.php"; require $argv[1] . "/common/login_attempts.php";'
+            . '$attempts = new LoginAttempts($argv[2]);'
+            . 'if ($attempts->remaining() === 0) { usleep(30000); $attempts->recordFailure(); }';
+        $processes = [];
+        for ($i = 0; $i < 8; $i++) {
+            $process = proc_open([PHP_BINARY, '-r', $script, $fixture, $ip], [
+                0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
+            ], $pipes);
+            if (!is_resource($process)) throw new RuntimeException('Cannot start concurrent login test');
+            $processes[] = [$process, $pipes];
+        }
+        foreach ($processes as [$process, $pipes]) {
+            $output = stream_get_contents($pipes[1]);
+            $error = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            equals(0, proc_close($process), 'Concurrent login process failed: ' . $output . $error);
+        }
+        $state = readData($fixture . '/audit/login-attempts-' . hash('sha256', $ip) . '.json');
+        equals(5, $state['failures'], 'Concurrent attempts bypassed the limit');
+        expect($state['locked_until'] > time(), 'Concurrent failures did not lock');
+    });
+
+    testCase('Login attempt storage errors fail closed without disclosing details', function () use ($fixture) {
+        $path = $fixture . '/audit/login-attempts-' . hash('sha256', '127.0.0.1') . '.json';
+        file_put_contents($path, '{');
+        $response = request('/public/check.php', ['username' => 'alice', 'password' => 'GoodPass1!']);
+        equals(503, $response['status'], 'Invalid lockout state did not fail closed');
+        expect(empty($response['headers']['set-cookie']), 'Storage failure set a login cookie');
+        expect(!str_contains($response['body'], $fixture) && !str_contains($response['body'], 'Invalid login attempt state'), 'Storage failure exposed details');
+        expect(str_contains(file_get_contents($fixture . '/server.log'), 'Invalid login attempt state'), 'Storage failure was not logged');
     });
 
     testCase('Missing secret rejects cookies', function () use ($fixture, $testSecret) {
@@ -464,7 +570,7 @@ try {
     });
 
     testCase('Unexpected PHP errors are logged, not returned', function () use ($fixture) {
-        $response = request('/public/check.php', ['username' => ['alice'], 'password' => 'test']);
+        $response = request('/public/check.php', ['action' => 'forgot', 'username' => ['alice']]);
         equals(500, $response['status'], 'Unexpected PHP error status');
         expect(!str_contains($response['body'], 'TypeError'), 'PHP error leaked to client');
         expect(!str_contains($response['body'], $fixture), 'PHP error exposed a file path');

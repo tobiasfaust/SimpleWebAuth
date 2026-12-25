@@ -2,6 +2,7 @@
 $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/login_attempts.php';
 $logFile = current_audit_log_path();
 $secret = get_secret_key();
 
@@ -33,6 +34,10 @@ function deny(string $logFile, string $reason) {
         date('c') . " ACCESS_DENIED {$reason} ip=" . $_SERVER['REMOTE_ADDR'] . "\n",
         FILE_APPEND | LOCK_EX
     );
+}
+
+function render_lockout(string $target, int $remaining): void {
+    render_login($target, 'Anmeldung gesperrt. Bitte versuchen Sie es in ' . $remaining . ' Sekunden erneut.');
 }
 
 $target = isset($_GET['return']) ? $_GET['return'] : ($_POST['return'] ?? '/fhem/');
@@ -139,32 +144,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         render_login($target, $forgotMessage);
         exit;
     }
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+    try {
+        $attempts = new LoginAttempts($_SERVER['REMOTE_ADDR'] ?? '');
+        $remaining = $attempts->remaining();
+        if ($remaining > 0) {
+            deny($logFile, 'login_locked');
+            render_lockout($target, $remaining);
+            exit;
+        }
 
-    if ($secret === '') {
-        error_log('SimpleWebAuth: secret key unavailable for password login');
+        if ($secret === '') {
+            error_log('SimpleWebAuth: secret key unavailable for password login');
+            http_response_code(503);
+            render_login($target, 'Anmeldung derzeit nicht möglich.');
+            exit;
+        }
+
+        $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        $validInput = $username !== '' && $password !== '' && preg_match('/^[A-Za-z0-9._-]+$/', $username);
+        $userData = [];
+        $hash = '';
+        $passwordMatches = false;
+        if ($validInput) {
+            $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
+            $userData = is_file($userJsonPath) ? (json_decode(file_get_contents($userJsonPath), true) ?: []) : [];
+            $hash = isset($userData['password_hash']) ? (string)$userData['password_hash'] : '';
+            $dummyHash = '$2y$10$YSETlqkcm6Ld7PPnE6rVTeMwSqJW3x5W05X79Q3TzUAkkB2WDFjgG';
+            $passwordMatches = password_verify($password, $hash !== '' ? $hash : $dummyHash);
+        }
+
+        if (!$validInput || !$hash || !$passwordMatches
+            || (isset($userData['enabled']) && (int)$userData['enabled'] === 0)) {
+            $remaining = $attempts->recordFailure();
+            deny($logFile, 'invalid_credentials');
+            if ($remaining > 0) {
+                render_lockout($target, $remaining);
+            } else {
+                render_login($target, 'Passwort falsch.');
+            }
+            exit;
+        }
+
+        $attempts->reset();
+        unset($attempts);
+    } catch (RuntimeException $e) {
+        error_log('SimpleWebAuth login attempt tracking failed: ' . $e->getMessage());
         http_response_code(503);
         render_login($target, 'Anmeldung derzeit nicht möglich.');
-        exit;
-    }
-
-    if ($username === '' || $password === '' || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
-        deny($logFile, 'invalid_credentials');
-        render_login($target, 'Passwort falsch.');
-        exit;
-    }
-
-    // Passwort-Hash aus JSON laden
-    $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
-    $userData = is_file($userJsonPath) ? (json_decode(file_get_contents($userJsonPath), true) ?: []) : [];
-    $hash = isset($userData['password_hash']) ? (string)$userData['password_hash'] : '';
-    $dummyHash = '$2y$10$YSETlqkcm6Ld7PPnE6rVTeMwSqJW3x5W05X79Q3TzUAkkB2WDFjgG';
-    $passwordMatches = password_verify($password, $hash !== '' ? $hash : $dummyHash);
-
-    if (!$hash || !$passwordMatches) {
-        deny($logFile, 'invalid_credentials');
-        render_login($target, 'Passwort falsch.');
         exit;
     }
 
@@ -172,13 +199,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $cookieExpSeconds = (int)($userData['cookie_exp_seconds'] ?? (60*60*24*30));
     if ($cookieExpSeconds < 60) { $cookieExpSeconds = 60; }
     if ($cookieExpSeconds > 60*60*24*365) { $cookieExpSeconds = 60*60*24*365; }
-
-    // Nutzerstatus prüfen
-    if (isset($userData['enabled']) && (int)$userData['enabled'] === 0) {
-        deny($logFile, 'user_disabled user=' . $username);
-        render_login($target, 'Passwort falsch.');
-        exit;
-    }
 
     $exp = time() + $cookieExpSeconds;
     $payload = ['user' => $username, 'exp' => $exp];

@@ -8,6 +8,7 @@ settings.json
 users/*.json
 users/*key
 tokens/*
+/audit/login-attempts-*
 admin/*.json
 apache-conf-links
 
