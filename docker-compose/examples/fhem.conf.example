@@ -1,3 +1,4 @@
+# Optionales Beispiel; im Docker-Beispiel nicht aktiviert.
 <Location /fhem>
   RewriteEngine On
 

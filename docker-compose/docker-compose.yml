@@ -1,0 +1,26 @@
+name: simplewebauth-example
+
+services:
+  apache:
+    image: simplewebauth-example:local
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:18443:443"
+    volumes:
+      - swa-config:/opt/SimpleWebAuth/config
+      - swa-audit:/opt/SimpleWebAuth/audit
+      - /srv/SimpleWebAuth/certs:/etc/apache2/swa-certs:ro
+    restart: unless-stopped
+
+volumes:
+  swa-config:
+    driver_opts:
+      type: none
+      device: /srv/SimpleWebAuth/config
+      o: bind
+  swa-audit:
+    driver_opts:
+      type: none
+      device: /srv/SimpleWebAuth/audit
+      o: bind

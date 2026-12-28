@@ -4,13 +4,15 @@
 // Input: a single line (the full Cookie header)
 // Output: "OK" if valid, otherwise "BAD". --frigate also returns the user and role.
 
+require_once __DIR__ . '/common/utils.php';
+require_once __DIR__ . '/common/user_lock.php';
+
 $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
 $frigateMode = in_array('--frigate', $argv, true);
 
 $logFile = __DIR__ . '/audit/' . date('Y-m-d') . '.log';
-$secretFile = __DIR__ . '/secret.key';
-$secret = is_file($secretFile) ? trim(file_get_contents($secretFile)) : '';
+$secret = get_secret_key();
 
 // Fallback to BAD if secret missing
 if ($secret === '') {
@@ -89,18 +91,16 @@ while (($line = fgets(STDIN)) !== false) {
             } else if ((int)$data['exp'] < time()) {
                 deny($logFile, 'expired_cookie user=' . $user . ' target=' . $requestUri, $ip);
             } else {
-                $expectedSig = hash_hmac('sha256', $data['user'] . '|' . $data['exp'], $secret);
-                if (!hash_equals($expectedSig, (string)$data['sig'])) {
-                    deny($logFile, 'invalid_signature user=' . $user . ' target=' . $requestUri, $ip);
-                } else {
-                    // Zusätzlich: enabled-Status aus users/<user>.json prüfen
-                    $userJsonPath = __DIR__ . '/users/' . $user . '.json';
+                $userJsonPath = USERS_DIR . '/' . $user . '.json';
+                try {
+                    $userLock = new UserLock($user, false);
+                    $userData = read_json($userJsonPath);
+                    unset($userLock);
+                } catch (RuntimeException $e) {
+                    error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
                     $userData = [];
-                    if (is_file($userJsonPath)) {
-                        $raw = file_get_contents($userJsonPath);
-                        $userData = json_decode($raw, true);
-                    }
-                    if (is_array($userData) && (int)($userData['enabled'] ?? 0) === 1) {
+                }
+                if (auth_payload_valid($data, $userData, $secret)) {
                         if ($frigateMode) {
                             $role = $userData['frigate_role'] ?? 'viewer';
                             if (in_array($role, ['admin', 'viewer'], true)) {
@@ -111,9 +111,8 @@ while (($line = fgets(STDIN)) !== false) {
                         } else {
                             $result = 'OK';
                         }
-                    } else {
-                        deny($logFile, 'user_disabled user=' . $user . ' target=' . $requestUri, $ip);
-                    }
+                } else {
+                    deny($logFile, 'invalid_auth user=' . $user . ' target=' . $requestUri, $ip);
                 }
             }
         } else {
@@ -135,6 +134,6 @@ while (($line = fgets(STDIN)) !== false) {
 apachectl -t
 apachectl -k graceful
 
-AUTH=$(php -r '$s=trim(file_get_contents("/var/www/SimpleWebAuth/secret.key")); $p=["user"=>"testuser","exp"=>time()+300]; $p["sig"]=hash_hmac("sha256",$p["user"]."|".$p["exp"],$s); echo base64_encode(json_encode($p));')
+AUTH=$(php -r '$s=trim(file_get_contents("/var/www/SimpleWebAuth/config/secret.key")); $p=["user"=>"testuser","exp"=>time()+300]; $p["sig"]=hash_hmac("sha256",$p["user"]."|".$p["exp"],$s); echo base64_encode(json_encode($p));')
 echo "AUTH=$AUTH" | /usr/bin/php /var/www/SimpleWebAuth/validate_auth.php
 */

@@ -1,11 +1,15 @@
 <?php
 $dir = sys_get_temp_dir() . '/swa-frigate-' . bin2hex(random_bytes(8));
 mkdir($dir, 0700);
-mkdir($dir . '/users', 0700);
+mkdir($dir . '/config', 0700);
+mkdir($dir . '/config/users', 0700);
 mkdir($dir . '/audit', 0700);
+mkdir($dir . '/common', 0700);
 copy(__DIR__ . '/../validate_auth.php', $dir . '/validate_auth.php');
+copy(__DIR__ . '/../common/utils.php', $dir . '/common/utils.php');
+copy(__DIR__ . '/../common/user_lock.php', $dir . '/common/user_lock.php');
 $secret = 'test-secret';
-file_put_contents($dir . '/secret.key', $secret);
+file_put_contents($dir . '/config/secret.key', $secret);
 
 function cookieFor(string $user, int $expiry, string $secret): string {
     $payload = ['user' => $user, 'exp' => $expiry];
@@ -33,7 +37,7 @@ function expectResult(string $expected, string $actual): void {
 }
 
 try {
-    $userFile = $dir . '/users/alice.json';
+    $userFile = $dir . '/config/users/alice.json';
     $cookie = cookieFor('alice', time() + 300, $secret);
     file_put_contents($userFile, json_encode(['enabled' => 1]));
     expectResult('OK', validate($dir, $cookie, false));
@@ -51,15 +55,19 @@ try {
     file_put_contents($userFile, json_encode(['enabled' => 0, 'frigate_role' => 'admin']));
     expectResult('BAD', validate($dir, $cookie, true));
     expectResult('BAD', validate($dir, $cookie, false));
-    unlink($dir . '/secret.key');
+    unlink($dir . '/config/secret.key');
     expectResult('BAD', validate($dir, $cookie, true));
     echo "Frigate authentication tests passed\n";
 } finally {
     foreach (glob($dir . '/audit/*') as $log) unlink($log);
-    if (is_file($dir . '/secret.key')) unlink($dir . '/secret.key');
-    unlink($dir . '/users/alice.json');
+    if (is_file($dir . '/config/secret.key')) unlink($dir . '/config/secret.key');
+    unlink($dir . '/config/users/alice.json');
     unlink($dir . '/validate_auth.php');
-    rmdir($dir . '/users');
+    unlink($dir . '/common/utils.php');
+    unlink($dir . '/common/user_lock.php');
+    rmdir($dir . '/config/users');
+    rmdir($dir . '/config');
     rmdir($dir . '/audit');
+    rmdir($dir . '/common');
     rmdir($dir);
 }

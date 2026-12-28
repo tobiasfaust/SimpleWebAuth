@@ -12,6 +12,8 @@ if (isset($_GET['logout'])) {
 	header('Location: /authadmin');
 	exit;
 }
+require_once __DIR__ . '/../common/admin_auth.php';
+require_admin();
 ?>
 <!DOCTYPE html>
 <html>

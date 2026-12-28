@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/user_lock.php';
+require_once __DIR__ . '/../common/mfa.php';
 
 $logFile = current_audit_log_path();
 
@@ -34,10 +36,20 @@ if ((int)$expiry <= time()) {
     deny_magic_link($logFile, 'expired_token');
 }
 
+try {
+    $userLock = new UserLock($user);
+} catch (RuntimeException $e) {
+    error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
+    http_response_code(503);
+    exit('Anmeldung derzeit nicht möglich.');
+}
 $userJson = read_json(USERS_DIR . '/' . $user . '.json');
 if (!$userJson || (int)($userJson['enabled'] ?? 0) !== 1) {
     if (!unlink($file)) error_log('SimpleWebAuth: unable to remove denied magic-link token');
     deny_magic_link($logFile, 'user_unavailable');
+}
+if (mfa_enabled($userJson) || ($data['auth_version'] ?? null) !== ($userJson['auth_version'] ?? null)) {
+    deny_magic_link($logFile, 'mfa_or_token_version');
 }
 
 $secret = get_secret_key();
@@ -50,23 +62,12 @@ $cookieExpSeconds = (int)($userJson['cookie_exp_seconds'] ?? (60*60*24*30));
 if ($cookieExpSeconds < 60) { $cookieExpSeconds = 60; }
 if ($cookieExpSeconds > 60*60*24*365) { $cookieExpSeconds = 60*60*24*365; }
 
+$payload = make_auth_payload($user, time() + $cookieExpSeconds, $userJson, $secret);
+
 if (!unlink($file)) {
     error_log('SimpleWebAuth: unable to consume magic-link token');
     deny_magic_link($logFile, 'token_consumption_failed');
 }
-
-$payload = [
-    'user' => $user,
-    'exp'  => time() + $cookieExpSeconds
-];
-
-$signature = hash_hmac(
-    'sha256',
-    $payload['user'] . '|' . $payload['exp'],
-    $secret
-);
-
-$payload['sig'] = $signature;
 
 $session = base64_encode(json_encode($payload));
 

@@ -2,6 +2,8 @@
 $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/user_lock.php';
+require_once __DIR__ . '/../common/mfa.php';
 $logFile = current_audit_log_path();
 
 // password_complexity_ok is provided by common/utils.php
@@ -54,9 +56,26 @@ if (($payload['kind'] ?? '') !== 'password_reset') {
 }
 $user = (string)($payload['user'] ?? '');
 $exp = (int)($payload['exp'] ?? 0);
-if ($user === '' || time() > $exp) {
+if (!preg_match('/^[A-Za-z0-9._-]+$/D', $user) || time() > $exp) {
     @unlink($tokenFile);
     render_message('Token abgelaufen.');
+    exit;
+}
+
+try {
+    $userLock = new UserLock($user);
+} catch (RuntimeException $e) {
+    error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
+    http_response_code(503);
+    render_message('Passwortänderung derzeit nicht möglich.');
+    exit;
+}
+
+$userFile = USERS_DIR . '/' . $user . '.json';
+$userData = read_json($userFile);
+if (!$userData || mfa_enabled($userData)
+    || ($payload['auth_version'] ?? null) !== ($userData['auth_version'] ?? null)) {
+    render_message('Ungültiger oder abgelaufener Link.');
     exit;
 }
 
@@ -71,7 +90,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         render_form($token, 'Passwort ist zu schwach (mind. 3 von: Groß-/Kleinschreibung, Ziffern, Sonderzeichen).');
         exit;
     }
-    $userFile = __DIR__ . '/../users/' . $user . '.json';
     if (!is_file($userFile)) {
         render_message('Ungültiger oder abgelaufener Link.');
         exit;

@@ -1,7 +1,10 @@
 <?php
-// Admin Settings: PHPMailer SMTP configuration stored in settings.json (root)
+// Admin Settings: PHPMailer SMTP configuration stored in config/settings.json
 
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/admin_auth.php';
+require_admin();
+$settingsCsrf = admin_csrf_token('settings');
 
 $settingsFile = SETTINGS_PATH;
 $logFile = current_audit_log_path();
@@ -32,6 +35,11 @@ $message = null;
 $error = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $csrf = $_POST['csrf'] ?? null;
+    if (!is_string($csrf) || !hash_equals($settingsCsrf, $csrf)) {
+        http_response_code(403);
+        exit('Ungültige Anfrage.');
+    }
     $action = $_POST['action'] ?? 'save_email';
     if ($action === 'save_email') {
         // Save settings from form
@@ -154,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php if ($error): ?><div class="flash err"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
 
     <form method="post">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="action" value="save_email">
         <section class="settings-section">
             <h2>E-Mail</h2>
@@ -199,6 +208,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </form>
 
     <form method="post">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="action" value="save_global">
         <section class="settings-section">
             <h2>Globale Einstellungen</h2>
@@ -216,6 +226,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- Separate form for test email to avoid overwriting settings unintentionally -->
     <form method="post">
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
         <input type="hidden" name="action" value="test_email">
         <section class="settings-section">
             <h2>E-Mail – Test senden</h2>

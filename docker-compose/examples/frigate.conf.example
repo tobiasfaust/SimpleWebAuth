@@ -1,3 +1,4 @@
+# Optionales Beispiel; im Docker-Beispiel nicht aktiviert.
 <VirtualHost *:443>
     ServerName frigate.example.com
 
@@ -14,7 +15,7 @@
     RequestHeader set X-Forwarded-Proto "https"
 
     AddType application/x-httpd-php .php
-    RewriteMap frigate_authcheck "prg:/usr/bin/php /var/www/SimpleWebAuth/validate_auth.php --frigate"
+    RewriteMap frigate_authcheck "prg:/usr/bin/php /opt/SimpleWebAuth/validate_auth.php --frigate"
     RewriteEngine On
 
     RewriteRule ^/authadmin(?:/|$) - [F,L]

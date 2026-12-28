@@ -4,11 +4,20 @@
 ## Get latest from https://github.com/github/gitignore/blob/main/VisualStudio.gitignore
 
 secret.key
+/vendor/
+/composer.json
+/composer.lock
 settings.json
 users/*.json
 users/*key
+/config/
+/docker-compose/certs/
+/docker-compose/data/
 tokens/*
 /audit/login-attempts-*
+/audit/user-*.lock
+/audit/administrators.lock
+/audit/webauthn-registration.lock
 admin/*.json
 apache-conf-links
 

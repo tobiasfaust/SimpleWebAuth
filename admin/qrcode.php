@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/admin_auth.php';
+require_admin();
 $l = $_GET['link'] ?? '';
 $loggedUser = get_logged_user();
 ?>

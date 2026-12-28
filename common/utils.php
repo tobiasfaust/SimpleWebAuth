@@ -4,11 +4,12 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 $__ROOT = dirname(__DIR__);
 const ROOT_DIR = __DIR__ . '/..';
-const USERS_DIR = ROOT_DIR . '/users';
+const CONFIG_DIR = ROOT_DIR . '/config';
+const USERS_DIR = CONFIG_DIR . '/users';
 const TOKENS_DIR = ROOT_DIR . '/tokens';
 const AUDIT_DIR  = ROOT_DIR . '/audit';
-const SETTINGS_PATH = ROOT_DIR . '/settings.json';
-const SECRET_PATH   = ROOT_DIR . '/secret.key';
+const SETTINGS_PATH = CONFIG_DIR . '/settings.json';
+const SECRET_PATH   = CONFIG_DIR . '/secret.key';
 // Autoload Path is configurable via settings.json (global.autoload_path)
 
 function current_audit_log_path(): string {
@@ -18,6 +19,49 @@ function current_audit_log_path(): string {
 function get_secret_key(): string {
     $raw = @file_get_contents(SECRET_PATH);
     return is_string($raw) ? trim($raw) : '';
+}
+
+function make_auth_payload(string $username, int $expiry, array $userData, string $secret): array {
+    if ($secret === '') throw new RuntimeException('Secret key unavailable');
+    if (array_key_exists('mfa_enabled', $userData) && !is_bool($userData['mfa_enabled'])) {
+        throw new RuntimeException('Invalid MFA state');
+    }
+    $payload = ['user' => $username, 'exp' => $expiry];
+    $version = $userData['auth_version'] ?? null;
+    if ($version !== null) {
+        if (!is_string($version) || !preg_match('/^[a-f0-9]{32}$/', $version)) {
+            throw new RuntimeException('Invalid authentication version');
+        }
+        $payload['ver'] = $version;
+    } elseif (!empty($userData['mfa_enabled'])) {
+        throw new RuntimeException('MFA account has no authentication version');
+    }
+    $signed = $username . '|' . $expiry . ($version === null ? '' : '|' . $version);
+    $payload['sig'] = hash_hmac('sha256', $signed, $secret);
+    return $payload;
+}
+
+function auth_payload_valid(array $payload, array $userData, string $secret): bool {
+    $username = $payload['user'] ?? null;
+    $expiry = $payload['exp'] ?? null;
+    $signature = $payload['sig'] ?? null;
+    if ($secret === '' || (array_key_exists('mfa_enabled', $userData) && !is_bool($userData['mfa_enabled']))
+        || !is_string($username) || !preg_match('/^[A-Za-z0-9._-]+$/', $username)
+        || (!is_int($expiry) && !(is_string($expiry) && ctype_digit($expiry)))
+        || (int)$expiry < time() || !is_string($signature)
+        || (int)($userData['enabled'] ?? 0) !== 1) {
+        return false;
+    }
+    $version = $userData['auth_version'] ?? null;
+    if ($version === null) {
+        if (!empty($userData['mfa_enabled']) || array_key_exists('ver', $payload)) return false;
+    } elseif (!is_string($version) || !preg_match('/^[a-f0-9]{32}$/', $version)
+        || !isset($payload['ver']) || !is_string($payload['ver'])
+        || !hash_equals($version, $payload['ver'])) {
+        return false;
+    }
+    $signed = $username . '|' . $expiry . ($version === null ? '' : '|' . $version);
+    return hash_equals(hash_hmac('sha256', $signed, $secret), $signature);
 }
 
 function read_json(string $file): array {

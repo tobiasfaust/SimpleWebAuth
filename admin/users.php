@@ -2,13 +2,19 @@
 // Userverwaltung: Quelle ist users/*.json; pro User synchrones users/<id>.json mit password_hash
 
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/user_lock.php';
+require_once __DIR__ . '/../common/admin_auth.php';
+require_once __DIR__ . '/../common/mfa.php';
+$loggedUser = require_admin();
 $usersDir = USERS_DIR;
 $tokensDir = TOKENS_DIR;
 $auditLog = current_audit_log_path();
 
 require_once __DIR__ . '/../common/utils.php';
-$loggedUser = get_logged_user();
 $roleCsrf = hash_hmac('sha256', 'frigate-role:' . ($_COOKIE['AUTH'] ?? ''), get_secret_key());
+$mfaCsrf = admin_csrf_token('mfa');
+$adminCsrf = admin_csrf_token('swa-admin');
+$usersCsrf = admin_csrf_token('users');
 
 
 function ensure_user_json(string $usersDir, string $username): array {
@@ -24,6 +30,7 @@ function ensure_user_json(string $usersDir, string $username): array {
             'updated_at' => $now,
             'cookie_exp_seconds' => 60*60*24*30,
             'enabled' => 1,
+            'auth_version' => bin2hex(random_bytes(16)),
             'password_hash' => '',
             'last_pw_generated_at' => $now
         ];
@@ -52,6 +59,94 @@ function ensure_user_json(string $usersDir, string $username): array {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = $_POST['action'] ?? '';
         header('Content-Type: application/json; charset=UTF-8');
+
+        if (!in_array($action, ['set_frigate_role', 'set_mfa', 'set_swa_admin'], true)) {
+            $csrf = $_POST['csrf'] ?? null;
+            if (!is_string($csrf) || !hash_equals($usersCsrf, $csrf)) {
+                http_response_code(403);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_csrf']));
+            }
+        }
+
+        if (in_array($action, ['set_swa_admin', 'delete_user', 'toggle_enabled'], true)) {
+            $adminLock = fopen(AUDIT_DIR . '/administrators.lock', 'c');
+            if ($adminLock === false || !flock($adminLock, LOCK_EX)) {
+                error_log('SimpleWebAuth: unable to lock administrator state');
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+            }
+            $loggedUser = require_admin();
+        }
+        if (in_array($action, ['create_user', 'update_email', 'set_frigate_role', 'set_expiry', 'set_mfa', 'set_swa_admin',
+            'change_password', 'toggle_enabled', 'delete_user', 'generate_qr', 'get_user_info'], true)) {
+            $requestedUser = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+            if (!preg_match('/^[A-Za-z0-9._-]+$/D', $requestedUser)) {
+                http_response_code(400);
+                echo json_encode(['ok' => false, 'error' => 'invalid_username']);
+                exit;
+            }
+            try {
+                $userLock = new UserLock($requestedUser);
+            } catch (RuntimeException $e) {
+                error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
+                http_response_code(503);
+                echo json_encode(['ok' => false, 'error' => 'operation_failed']);
+                exit;
+            }
+        }
+
+        if ($action === 'set_mfa' || $action === 'set_swa_admin') {
+            $username = trim($_POST['username']);
+            $enabled = $_POST['enabled'] ?? null;
+            $csrf = $_POST['csrf'] ?? null;
+            $expectedCsrf = $action === 'set_mfa' ? $mfaCsrf : $adminCsrf;
+            if (!is_string($csrf) || !hash_equals($expectedCsrf, $csrf)) {
+                http_response_code(403);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_csrf']));
+            }
+            if ($enabled !== '0' && $enabled !== '1') {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_enabled']));
+            }
+            if ($action === 'set_swa_admin' && $username === $loggedUser && $enabled === '0') {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'cannot_remove_own_admin']));
+            }
+            $jsonPath = $usersDir . '/' . $username . '.json';
+            $data = read_json($jsonPath);
+            if (!$data || ($data['id'] ?? null) !== $username) {
+                http_response_code(404);
+                exit(json_encode(['ok' => false, 'error' => 'user_not_found']));
+            }
+            try {
+                if ($action === 'set_mfa') {
+                    $current = array_key_exists('mfa_enabled', $data) ? $data['mfa_enabled'] : false;
+                    if (!is_bool($current)) throw new RuntimeException('Invalid MFA state');
+                    if ($enabled === '1') {
+                        if (!mfa_credentials($data)) {
+                            http_response_code(400);
+                            exit(json_encode(['ok' => false, 'error' => 'passkey_required']));
+                        }
+                        $config = webauthn_config();
+                        webauthn_library($config['rp_id']);
+                    }
+                    if ($current !== ($enabled === '1')) {
+                        $data['auth_version'] = bin2hex(random_bytes(16));
+                        $data['mfa_enabled'] = $enabled === '1';
+                    }
+                } else {
+                    $data['swa_admin'] = $enabled === '1';
+                }
+                if (!write_json($jsonPath, $data)) throw new RuntimeException('Unable to save user security state');
+                audit($auditLog, ($action === 'set_mfa' ? 'ADMIN_MFA_CHANGED' : 'ADMIN_SWA_ROLE_CHANGED')
+                    . ' by=' . $loggedUser . ' user=' . $username . ' enabled=' . $enabled);
+                exit(json_encode(['ok' => true, 'enabled' => $enabled === '1']));
+            } catch (RuntimeException | \lbuchs\WebAuthn\WebAuthnException $e) {
+                error_log('SimpleWebAuth: unable to update user security state: ' . $e->getMessage());
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+            }
+        }
 
         if ($action === 'create_user') {
                 $username = trim($_POST['username'] ?? '');
@@ -205,6 +300,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 echo json_encode(['ok' => false, 'error' => 'invalid_enabled']);
                 exit;
             }
+            if ($username === $loggedUser && $enabled === 0) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'cannot_disable_self']));
+            }
             $jsonPath = $usersDir . '/' . $username . '.json';
             $data = ensure_user_json($usersDir, $username);
             $data['enabled'] = $enabled;
@@ -217,6 +316,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($action === 'delete_user') {
                 $username = trim($_POST['username'] ?? '');
+                if ($username === $loggedUser) {
+                    http_response_code(400);
+                    exit(json_encode(['ok' => false, 'error' => 'cannot_delete_self']));
+                }
                 $jsonPath = $usersDir . '/' . $username . '.json';
                 $ok = true;
                 if (is_file($jsonPath)) $ok = $ok && unlink($jsonPath);
@@ -228,12 +331,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'generate_qr') {
                 $username = trim($_POST['username'] ?? '');
                 $data = ensure_user_json($usersDir, $username);
+                if (mfa_enabled($data)) {
+                    http_response_code(403);
+                    echo json_encode(['ok' => false, 'error' => 'mfa_enabled']);
+                    exit;
+                }
                 // Alte, abgelaufene Tokens löschen
                 purge_expired_tokens($tokensDir);
                 $t = bin2hex(random_bytes(16));
                 $exp = time() + 900; // Token gültig für 15 Minuten
-                $tokenData = ['user' => $username, 'exp' => $exp, 'kind' => 'login'];
-                file_put_contents($tokensDir . '/' . $t . '.json', json_encode($tokenData), LOCK_EX);
+                $tokenData = ['user' => $username, 'exp' => $exp, 'kind' => 'login',
+                    'auth_version' => $data['auth_version'] ?? null];
+                if (file_put_contents($tokensDir . '/' . $t . '.json', json_encode($tokenData), LOCK_EX) === false) {
+                    error_log('SimpleWebAuth: unable to save magic-link token');
+                    http_response_code(500);
+                    exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+                }
                 audit($auditLog, 'ADMIN_TOKEN_CREATED user=' . $username);
                 $link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://')
                             . $_SERVER['HTTP_HOST'] . '/authadmin/auth.php?token=' . $t;
@@ -289,7 +402,19 @@ foreach ($jsonFiles as $jsonFile) {
     $data = read_json($jsonFile);
     if (!is_array($data) || empty($data['id'])) continue;
     $username = $data['id'];
+    $userLock = new UserLock($username);
     $data = ensure_user_json($usersDir, $username);
+    unset($userLock);
+    try {
+        $data['_passkey_count'] = count(mfa_credentials($data));
+        $data['_mfa_display'] = mfa_enabled($data);
+        $data['_mfa_error'] = false;
+    } catch (RuntimeException $e) {
+        error_log('SimpleWebAuth: invalid MFA state for user ' . $username . ': ' . $e->getMessage());
+        $data['_passkey_count'] = 0;
+        $data['_mfa_display'] = ($data['mfa_enabled'] ?? null) === true;
+        $data['_mfa_error'] = true;
+    }
     $users[] = $data;
 }
 ?>
@@ -318,10 +443,12 @@ foreach ($jsonFiles as $jsonFile) {
                         <th>Email</th>
                         <th>Cookie-Ablauf (Sek.)</th>
                         <th>Frigate-Rolle</th>
+                        <th>SWA-Admin</th>
+                        <th>Passkeys / MFA</th>
                         <th>Aktionen</th>
                 </tr>
                     <?php if (empty($users)): ?>
-                        <tr><td colspan="6">Keine Benutzer vorhanden.</td></tr>
+                        <tr><td colspan="8">Keine Benutzer vorhanden.</td></tr>
                 <?php else: foreach ($users as $u): ?>
                         <tr data-user="<?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?>" data-enabled="<?= isset($u['enabled']) ? (int)$u['enabled'] : 1 ?>">
                                 <td><?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?></td>
@@ -358,7 +485,20 @@ foreach ($jsonFiles as $jsonFile) {
                                     </select>
                                 </td>
                                 <td>
-                                    <button class="btn-qr">QR-Code</button>
+                                    <input type="checkbox" class="swa-admin" aria-label="SWA-Administrator"
+                                        <?= ($u['swa_admin'] ?? false) === true ? 'checked' : '' ?>
+                                        <?= $u['id'] === $loggedUser ? 'disabled' : '' ?>>
+                                </td>
+                                <td>
+                                    <?php $passkeyCount = $u['_passkey_count']; ?>
+                                    <a href="passkeys.php?username=<?= rawurlencode($u['id']) ?>">Passkeys (<?= $passkeyCount ?>)</a>
+                                    <label><input type="checkbox" class="mfa-enabled" aria-label="MFA aktivieren"
+                                        <?= $u['_mfa_display'] ? 'checked' : '' ?>
+                                        <?= (!$passkeyCount || $u['_mfa_error']) && !$u['_mfa_display'] ? 'disabled' : '' ?>> MFA</label>
+                                    <?php if ($u['_mfa_error']): ?><span class="hint">MFA-Daten fehlerhaft.</span><?php endif; ?>
+                                </td>
+                                <td>
+                                    <button class="btn-qr" <?= $u['_mfa_display'] || $u['_mfa_error'] ? 'disabled' : '' ?>>QR-Code</button>
                                     <button class="btn-toggle"><?= (isset($u['enabled']) ? (int)$u['enabled'] : 1) ? 'Deaktivieren' : 'Aktivieren' ?></button>
                                     <button class="btn-info">Info</button>
                                     <button class="btn-delete danger">Löschen</button>
@@ -436,6 +576,10 @@ foreach ($jsonFiles as $jsonFile) {
 
 <script>
 const frigateRoleCsrf = <?= json_encode($roleCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const mfaCsrf = <?= json_encode($mfaCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const adminCsrf = <?= json_encode($adminCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const usersCsrf = <?= json_encode($usersCsrf, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+const currentAdmin = <?= json_encode($loggedUser, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
 function showToast(msg, ok=true) {
     const t = document.getElementById('toast');
@@ -448,10 +592,36 @@ function showToast(msg, ok=true) {
 function post(action, body) {
     const fd = new FormData();
     fd.append('action', action);
+    if (!body || !Object.prototype.hasOwnProperty.call(body, 'csrf')) fd.append('csrf', usersCsrf);
     Object.entries(body || {}).forEach(([k,v]) => fd.append(k, v));
     const target = window.location.pathname; // immer zur aktuellen Seite posten (ohne Query)
     return fetch(target, { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json());
 }
+
+document.querySelectorAll('.mfa-enabled, .swa-admin').forEach(checkbox => {
+    checkbox.addEventListener('change', async () => {
+        const mfa = checkbox.classList.contains('mfa-enabled');
+        const username = checkbox.closest('tr[data-user]').getAttribute('data-user');
+        const enabled = checkbox.checked ? '1' : '0';
+        checkbox.disabled = true;
+        try {
+            const result = await post(mfa ? 'set_mfa' : 'set_swa_admin',
+                {username, enabled, csrf: mfa ? mfaCsrf : adminCsrf});
+            if (!result.ok) throw new Error('operation_failed');
+            if (mfa && username === currentAdmin) {
+                location.href = '/auth/check.php?return=%2Fauthadmin%2Fusers.php';
+                return;
+            }
+            if (mfa) checkbox.closest('tr[data-user]').querySelector('.btn-qr').disabled = result.enabled;
+            showToast(mfa ? 'MFA-Einstellung gespeichert.' : 'Administratorrolle gespeichert.');
+        } catch (error) {
+            checkbox.checked = !checkbox.checked;
+            showToast('Einstellung konnte nicht gespeichert werden.', false);
+        } finally {
+            checkbox.disabled = false;
+        }
+    });
+});
 
 document.querySelectorAll('.frigate-role').forEach(select => {
     let previous = select.value;

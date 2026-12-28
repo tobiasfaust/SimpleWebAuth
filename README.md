@@ -16,47 +16,163 @@ git clone https://github.com/tobiasfaust/SimpleWebAuth.git /var/www/SimpleWebAut
 chown -R www-data:www-data /var/www/SimpleWebAuth/
 chmod -R a+X /var/www/SimpleWebAuth/
 ```
-3. secret.key erzeugen
+3. Konfigurationsverzeichnis und secret.key erzeugen
 ```
+install -d -o www-data -g www-data -m 700 /var/www/SimpleWebAuth/config /var/www/SimpleWebAuth/config/users
 umask 077
-openssl rand -hex 32 > /var/www/SimpleWebAuth/secret.key
-chown www-data:www-data /var/www/SimpleWebAuth/secret.key
-chmod 600 /var/www/SimpleWebAuth/secret.key
+openssl rand -hex 32 > /var/www/SimpleWebAuth/config/secret.key
+chown www-data:www-data /var/www/SimpleWebAuth/config/secret.key
+chmod 600 /var/www/SimpleWebAuth/config/secret.key
 ```
-4. PHPMailer installieren
+4. PHP-Erweiterungen und Composer installieren
 ```
 apt-get update
-apt-get install -y --no-install-recommends git whois openssl ca-certificates composer zip unzip
-
-COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/var/www require phpmailer/phpmailer:^6.9 --no-interaction --prefer-dist
-chown -R www-data:www-data /var/www
+apt-get install -y --no-install-recommends git whois openssl ca-certificates composer zip unzip php-mbstring
 ```
-5. initialen user setzen um sich im admin bereich einloggen zu können
+5. PHPMailer und WebAuthn-Bibliothek installieren:
+
+SWA benötigt PHP 8 oder neuer mit den Erweiterungen `mbstring` und
+`openssl`. Composer installiert die Abhängigkeiten im SWA-Projektverzeichnis:
+
+```
+COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/var/www/SimpleWebAuth require 'phpmailer/phpmailer:^6.9' 'lbuchs/webauthn:^2.2' --no-interaction --prefer-dist --no-scripts --no-plugins
+```
+
+Im Docker-Beispiel werden die Abhängigkeiten beim Image-Build installiert.
+Die dabei erzeugten Composer-Dateien und `vendor/` gehören nicht zum Git-Repository.
+Ohne eingecheckte Lockdatei können spätere Builds neuere kompatible Versionen
+verwenden. Ein vorhandener separater PHPMailer-Autoload-Pfad kann
+weiterverwendet werden.
+
+6. initialen user setzen um sich im admin bereich einloggen zu können
 ```
 ts="$(date +%s)"
 pw_hash="$(mkpasswd --method=bcrypt --rounds=10 'password')"
-cat > /var/www/SimpleWebAuth/users/user1.json <<EOF
-{"id":"user1","email":"user1@example.com","updated_at":$ts,"cookie_exp_seconds":3600,"last_cookie_created_at":0,"enabled":1,"password_hash":"$pw_hash","last_pw_generated_at":$ts}
+cat > /var/www/SimpleWebAuth/config/users/user1.json <<EOF
+{"id":"user1","email":"user1@example.com","updated_at":$ts,"cookie_exp_seconds":3600,"last_cookie_created_at":0,"enabled":1,"swa_admin":true,"password_hash":"$pw_hash","last_pw_generated_at":$ts}
 EOF
+chown www-data:www-data /var/www/SimpleWebAuth/config/users/user1.json
+chmod 600 /var/www/SimpleWebAuth/config/users/user1.json
 ```
+Das Beispielpasswort vor der Verwendung ersetzen. Bei einer bestehenden
+Installation muss vor der Aktualisierung mindestens ein ausdrücklich
+berechtigter Benutzer das Feld `"swa_admin": true` in seiner Benutzerdatei
+erhalten. Die SWA-Administratorrolle ist unabhängig von der Frigate-Rolle.
+
+7. Für Passkeys in der bestehenden `config/settings.json` einen zusätzlichen
+   `webauthn`-Abschnitt ergänzen, ohne vorhandene Einstellungen zu entfernen:
+
+```json
+"webauthn": {
+  "rp_id": "example.com",
+  "origins": ["https://www.example.com", "https://frigate.example.com"]
+}
+```
+
+RP-ID und Origins an die eigenen Domains anpassen. Jede erlaubte Origin muss
+explizit aufgeführt sein und HTTPS verwenden. Die RP-ID muss zur Domain jeder
+Origin passen und für bereits registrierte Passkeys unverändert bleiben.
+PHP-Sessions müssen im Apache-Container funktionieren und ihr Speicherort
+muss für den Webserver beschreibbar sein.
+
+Bei einer Aktualisierung des langlebigen Apache-RewriteMaps nach Prüfung der
+Konfiguration Apache kontrolliert neu laden. Ein Neubau allein aktualisiert
+die Dateien im bereits vorhandenen Volume nicht.
+
+### Bestehende Konfiguration verschieben
+
+Vor der Aktualisierung Apache stoppen und `users/`, `secret.key` und
+`settings.json` vertraulich sichern. Wenn `config/` noch nicht existiert,
+die bestehenden Daten einmalig verschieben:
+
+```sh
+cd /var/www/SimpleWebAuth
+test ! -e config && test -d users && test -f secret.key && test -f settings.json \
+  || { echo "Migration abgebrochen: Quelldaten oder Ziel prüfen" >&2; exit 1; }
+install -d -o www-data -g www-data -m 700 config
+mv users secret.key settings.json config/
+```
+
+Benutzer, Passkeys und `secret.key` unverändert übernehmen; keinen neuen
+Schlüssel erzeugen. Falls `settings.json` bisher nicht existiert, diese nach
+Prüfung der Installation über die Administration neu anlegen. Den
+Webserver-Benutzer und die Rechte gegebenenfalls an die Installation anpassen.
+Danach Apache starten und Anmeldung sowie Administration prüfen.
+
+`config/` enthält vertrauliche Benutzerdaten und Einstellungen und ist von Git
+ausgeschlossen. Der Zugriff ist auf den Webserver und Administratoren zu
+beschränken; Backups müssen vertraulich behandelt werden. Das Verzeichnis muss
+außerhalb des öffentlichen Webverzeichnisses bleiben. Ein Docker-Mount
+verdeckt den bisherigen Verzeichnisinhalt: Vorher alle Daten sichern und den
+Inhalt des neuen Volumes samt Berechtigungen überprüfen. Tokens und Audit-Daten
+liegen außerhalb von `config/`.
+
+### Docker-Beispiel
+
+Das Beispiel in `docker-compose/` lädt beim Image-Build den aktuellen Stand
+des GitHub-Standardbranches über Docker BuildKit und installiert SWA samt
+Composer-Abhängigkeiten unter `/opt/SimpleWebAuth`. Es benötigt keine lokale
+SWA-Arbeitskopie als Build-Kontext. Nicht gepushte Änderungen sind im Image
+nicht enthalten. Nur Konfiguration und Audit-Daten werden
+eingebunden; Tokens und PHP-Sessions gehen beim Neuerstellen verloren. Der
+Port 18443 ist ausschließlich an `127.0.0.1` gebunden. Das Beispiel ist nicht
+für eine direkte Freigabe ins Internet vorgesehen.
+
+Für eine neue lokale Testinstallation im Verzeichnis `docker-compose/`:
+
+```sh
+(
+set -eu
+sudo install -d -o 33 -g 33 -m 700 /srv/SimpleWebAuth/config \
+  /srv/SimpleWebAuth/audit /srv/SimpleWebAuth/certs
+if sudo test -e /srv/SimpleWebAuth/certs/privkey.pem ||
+   sudo test -e /srv/SimpleWebAuth/certs/fullchain.pem; then
+  echo "Zertifikat existiert bereits; nichts überschrieben." >&2
+  exit 1
+fi
+sudo openssl req -x509 -newkey rsa:3072 -nodes -days 30 \
+  -keyout /srv/SimpleWebAuth/certs/privkey.pem \
+  -out /srv/SimpleWebAuth/certs/fullchain.pem \
+  -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost'
+sudo chown 33:33 /srv/SimpleWebAuth/certs/privkey.pem /srv/SimpleWebAuth/certs/fullchain.pem
+sudo chmod 600 /srv/SimpleWebAuth/certs/privkey.pem
+docker compose up -d --build
+)
+```
+
+Das selbstsignierte Zertifikat ist nur für lokale Tests geeignet und muss im
+Browser als vertrauenswürdig eingerichtet werden. Für andere Hosts und
+öffentliche Installationen sind gültige Zertifikate, passende Origins und eine
+zusätzliche Netzbeschränkung für `/authadmin` erforderlich.
+
+Beim Image-Build werden ein zufälliger Schlüssel und der Beispieladministrator
+`admin` mit dem öffentlich bekannten Passwort `password` erzeugt. Beim ersten
+Start kopiert Docker diese Dateien in das leere benannte Konfigurationsvolume.
+Ein bereits befülltes Volume bleibt unverändert; die Host-Verzeichnisse müssen
+vorher existieren. Konfiguration und Audit-Daten liegen physisch unter
+`/srv/SimpleWebAuth/config` bzw. `/srv/SimpleWebAuth/audit`.
+
+**Sofort nach dem Start** unter `https://localhost:18443/authadmin/` anmelden
+und das Beispielpasswort durch ein sicheres Passwort ersetzen. Für Passkeys
+die WebAuthn-Einstellungen wie oben beschrieben setzen; für dieses lokale
+Beispiel sind RP-ID `localhost` und Origin `https://localhost:18443`.
+
+Der beim Build erzeugte Schlüssel bleibt auch im Image und Build-Cache
+enthalten. Daher Image und Cache vertraulich behandeln, nicht veröffentlichen
+und nicht für getrennte Installationen wiederverwenden. Ein erneuter Build
+kann zwischengespeicherte Schichten verwenden; ein neues Image ändert außerdem
+keinen Schlüssel in einem bestehenden Volume. Konfiguration, Audit-Daten und
+das Zertifikat samt privatem Schlüssel regelmäßig vertraulich sichern.
+
 ## Apache Konfiguration
 
-1. PHP aktivieren, zb. in der `sites-avaliable/00-ssl.conf`:
+Eine vollständige Beispielkonfiguration für HTTPS, die SWA-Aliase und die
+Authentifizierungsprüfung befindet sich in `docker-compose/apache.conf`.
+Die Pfade und die Zugriffsbeschränkung müssen zur eigenen Installation passen.
+Ein optionales FHEM-Proxybeispiel liegt unter
+`docker-compose/examples/fhem.conf.example` und ist nicht automatisch aktiviert.
+Backend-Apps nur intern binden, beispielsweise:
 
-2. Auth-Middleware aktivieren:
-im apache eine neue konfiguration anlegen: `sites-available/20-simplewebauth.conf`
-Das lokale Netz ggf anpassen, im beispiel ist es `192.168.10`
-
-3. die zu sichernde interne Applikation für den Apachen konfigurieren: `sites-available/10-fhem.conf`
-Für jede weitere interne Applikation kann das 10-fhem beispiel kopiert und als neue Datei angepasst werden.
-
-4. Konfigurationen im apache aktivieren
-```
-a2ensite 00-ssl 10-fhem 20-simplewebauth
-a2enmod ssl headers rewrite proxy_http proxy_html proxy_wstunnel
-```
-
-5. Backend-Apps nur intern binden:
 ```
 listen 127.0.0.1:8080
 ```
@@ -64,11 +180,11 @@ listen 127.0.0.1:8080
 
 ## initiale Admin-Konfiguration
 
-1. <b>WICHTIG</b>: der `/authadmin` Bereich ist ausschliesslich aus dem lokalen Netz ereichbar!
+1. <b>WICHTIG</b>: der `/authadmin` Bereich ist ausschliesslich aus dem lokalen Netz und für ausdrücklich berechtigte SWA-Administratoren erreichbar!
 1. Admin öffnet `/authadmin` -> Einstellungen
-1. wenn `/authadmin` nicht verfügbar ist, in `20-simplewebauth.conf` das lokale Netz kontrollieren.
+1. wenn `/authadmin` nicht verfügbar ist, die Apache-Zugriffsbeschränkung kontrollieren.
 1. Emailserver Einstellungen setzen
-1. globale Einstellungen setzen, insbesondere `Composer Autoload Pfad` setzen. (siehe _PHP Mailer installation_ -> _working_dir_)
+1. globale Einstellungen setzen; der Composer-Autoload-Pfad ist nur bei einer separaten Installation anzupassen.
 1. Test-Email absenden 
 
 ## Benutzerkonfiguration anlegen
@@ -76,7 +192,31 @@ listen 127.0.0.1:8080
 1. einen neuen User mit korrekter Emailadresse anlegen
 1. entweder gleich auf dem Gerät mittels QR-Code Button den Token setzen oder später mittels initialem Login mit dem neuen User
 1. aus dem Adminbereich ausloggen
-1. wenn das folgende Login mit dem neuen User erfolgreich war, den initialen User im Adminbereich löschen. 
+1. wenn der initiale Administrator ersetzt werden soll, zuerst einem anderen
+   Benutzer die SWA-Administratorrolle geben und dessen Anmeldung prüfen. Erst
+   dann kann dieser Administrator den initialen Benutzer löschen.
+
+### MFA mit Passkeys
+
+Ein SWA-Administrator öffnet bei einem Benutzer **Passkeys**, registriert dort
+mindestens einen Passkey auf dem Gerät des Benutzers und aktiviert anschließend
+die MFA-Checkbox. Mehrere Passkeys können registriert werden; bei aktivem MFA
+ist das Entfernen des letzten Passkeys nicht möglich. Nur SWA-Administratoren
+können Passkeys verwalten und MFA aktivieren oder im Notfall deaktivieren.
+
+Bei aktivem MFA sind **Passwort und Passkey** erforderlich; eine lokale
+Benutzerprüfung am Gerät ist verpflichtend. Der Browser bietet gegebenenfalls
+die Anmeldung mit einem anderen Gerät per QR-Code an. Darstellung und
+Verfügbarkeit hängen von Browser, Betriebssystem und Geräten ab.
+Falls die Registrierung per QR-Code nicht abgeschlossen wird, kann sie direkt
+auf dem Gerät des Benutzers oder mit einem anderen Browser versucht werden.
+Ein auf dem iPhone registrierter Passkey kann anschließend auch für die
+Anmeldung am PC per QR-Code verwendet werden, sofern der Browser dies anbietet.
+
+Beim Aktivieren und Deaktivieren werden bestehende Anmeldungscookies dieses
+Benutzers ungültig. Magic-Links und Passwort-Reset sind für Benutzer mit
+aktivem MFA gesperrt; ältere Links bleiben auch nach dem Deaktivieren
+ungültig.
 
 ## Nutzung
 
@@ -92,24 +232,44 @@ oder
 
 ## Tests
 
-Die Testsuite benötigt PHP 8 oder neuer mit aktiviertem `proc_open` und
-`allow_url_fopen`. Im Projektverzeichnis ausführen:
+Die Testsuite benötigt PHP 8 oder neuer mit `openssl`, `mbstring`, aktiviertem
+`proc_open` und `allow_url_fopen` sowie die per Composer installierten
+Abhängigkeiten. Im Projektverzeichnis ausführen:
 
 ```sh
 php tests/run.php
 ```
 
-Die Suite prüft unter anderem Benutzerverwaltung, Anmeldung und Cookies,
-QR-Login, Passwort-Reset, Einstellungen, Audit und die Frigate-Erweiterung.
+Beim Docker-Beispiel aus `docker-compose/` stattdessen:
+
+```sh
+docker compose run --rm --entrypoint php apache /opt/SimpleWebAuth/tests/run.php
+```
+
+Einzelne Themen können auch gemeinsam ausgewählt werden, beispielsweise:
+
+```sh
+php tests/run.php webauthn admin
+```
+
+Verfügbare Themen: `common`, `users`, `login`, `magic`, `reset`, `admin`,
+`webauthn` und `frigate`.
+
+Die Suite ist thematisch in Dateien für Benutzer, Anmeldung, Magic-Links,
+Passwort-Reset, Administration, WebAuthn und Frigate aufgeteilt. Sie prüft
+unter anderem Passkey-Registrierung und -Anmeldung mit einem simulierten
+Authenticator, Benutzerverwaltung, Anmeldung und Cookies, QR-Login,
+Passwort-Reset, Einstellungen, Audit und die Frigate-Erweiterung.
 Sie startet einen kurzlebigen PHP-Testserver auf `127.0.0.1`, arbeitet mit
 einer temporären Kopie und künstlichen Benutzern und ersetzt den
 E-Mail-Versand durch einen lokalen Test-Stub. Sie verändert keine produktiven
 Daten und versendet keine E-Mails. Die bisherigen Frigate-Tests werden
 ebenfalls ausgeführt.
 
-Die Tests prüfen weder die Apache-Zugriffsbeschränkungen und TLS-Konfiguration
-noch Browser-Interaktionen oder die Erreichbarkeit externer Dienste. Ein
-Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
+Der lokale Testserver simuliert die HTTPS-Umgebung; die Tests prüfen weder
+Apache-Zugriffsbeschränkungen und TLS-Konfiguration noch echte
+Browser-Interaktionen, iOS oder Hybrid-QR und die Erreichbarkeit externer
+Dienste. Ein Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 
 ## Sicherheit
 
@@ -117,13 +277,15 @@ Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 - Magic-Link Token einmalig (5-15 Minuten gültig)
 - Passwort-Reset-Anfragen geben nicht preis, ob ein Benutzer existiert; Fehler
   bei der Zustellung stehen im Serverprotokoll bzw. Audit-Log.
-- Nach fünf fehlgeschlagenen Passwortanmeldungen wird die vom Webserver
+- Nach fünf fehlgeschlagenen Passwort- oder serverseitigen Passkey-Prüfungen wird die vom Webserver
   gemeldete Client-IP für fünf Minuten gesperrt. Auch unbekannte und
   deaktivierte Benutzer zählen dazu. Während der Sperre zeigt das
   Login-Formular beim Absenden die verbleibende Zeit; bestehende Cookies,
   QR-Anmeldungen und Passwort-Reset-Anfragen sind nicht betroffen.
   Nach Ablauf beginnt eine neue Serie mit fünf Versuchen. Eine erfolgreiche
-  Anmeldung vor der nächsten Sperre setzt den Zähler zurück. Benutzer hinter
+  vollständige Anmeldung vor der nächsten Sperre setzt den Zähler zurück;
+  ein richtiges Passwort allein reicht bei aktivem MFA nicht aus. Ein lokaler
+  Geräteabbruch zählt nicht als Fehlversuch. Benutzer hinter
   derselben IP sind gemeinsam betroffen. `X-Forwarded-For` wird nicht direkt ausgewertet:
   Hinter einem Proxy muss Apache die Client-IP ausschließlich von
   vertrauenswürdigen Proxys übernehmen.
@@ -152,7 +314,8 @@ Frigate-Benutzerkonto ist bei Proxy-Anmeldung nicht erforderlich.
 
 ### Einrichtung mit Apache und Docker Compose
 
-Das Beispiel [`apache-conf/00-ssl-frigate.conf`](apache-conf/00-ssl-frigate.conf)
+Das optionale Beispiel
+[`docker-compose/examples/frigate.conf.example`](docker-compose/examples/frigate.conf.example)
 stellt Frigate auf einer eigenen Subdomain bereit und erwartet:
 
 - DNS und ein HTTPS-Zertifikat für `frigate.example.com`; Namen und
@@ -163,8 +326,8 @@ stellt Frigate auf einer eigenen Subdomain bereit und erwartet:
 - Vor dem Abschalten der Frigate-Anmeldung direkte Freigaben für Port 8971
   entfernen, insbesondere die WAN-Portweiterleitung und das Docker-Portmapping.
   Port 5000 darf ebenfalls nicht öffentlich erreichbar sein.
-- Die bestehende SimpleWebAuth-Konfiguration `20-simplewebauth.conf`, damit
-  `/auth/` auf die Login-Seiten zeigt. `/authadmin` wird auf der
+- Eine SimpleWebAuth-Aliaskonfiguration wie in `docker-compose/apache.conf`,
+  damit `/auth/` auf die Login-Seiten zeigt. `/authadmin` wird auf der
   Frigate-Subdomain gesperrt; die Benutzerverwaltung bleibt über die bisherige
   Website erreichbar.
 

@@ -3,6 +3,8 @@ $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
 require_once __DIR__ . '/../common/utils.php';
 require_once __DIR__ . '/../common/login_attempts.php';
+require_once __DIR__ . '/../common/user_lock.php';
+require_once __DIR__ . '/../common/mfa.php';
 $logFile = current_audit_log_path();
 $secret = get_secret_key();
 
@@ -40,7 +42,22 @@ function render_lockout(string $target, int $remaining): void {
     render_login($target, 'Anmeldung gesperrt. Bitte versuchen Sie es in ' . $remaining . ' Sekunden erneut.');
 }
 
+function render_passkey_login(): void {
+    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>Passkey-Anmeldung</title><link rel="stylesheet" href="style.css"></head>'
+        . '<body><div class="center"><div class="card"><h1>Passkey bestätigen</h1>'
+        . '<p>Bestätigen Sie Ihre Anmeldung mit Ihrem Passkey.</p>'
+        . '<button type="button" id="passkey">Mit Passkey anmelden</button>'
+        . '<p id="message" role="status"></p><p><a href="/auth/check.php">Zurück zur Anmeldung</a></p>'
+        . '</div></div><script src="/auth/webauthn.js"></script><script src="/auth/mfa.js"></script></body></html>';
+}
+
 $target = isset($_GET['return']) ? $_GET['return'] : ($_POST['return'] ?? '/fhem/');
+if (!is_string($target) || !str_starts_with($target, '/') || str_starts_with($target, '//')
+    || preg_match('/[\\\\\r\n]/', $target)) {
+    http_response_code(400);
+    exit('Ungültiges Anmeldeziel.');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Forgot password flow
@@ -52,7 +69,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
+        try {
+            $userLock = new UserLock($username);
+        } catch (RuntimeException $e) {
+            error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
+            http_response_code(503);
+            render_login($target, 'Anmeldung derzeit nicht möglich.');
+            exit;
+        }
+        $userJsonPath = USERS_DIR . '/' . $username . '.json';
         if (!is_file($userJsonPath)) {
             audit($logFile, 'PASSWORD_RESET_DENIED reason=user_unavailable');
             render_login($target, $forgotMessage);
@@ -61,6 +86,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $userData = read_json($userJsonPath);
         if (!$userData || (int)($userData['enabled'] ?? 0) !== 1) {
             audit($logFile, 'PASSWORD_RESET_DENIED reason=user_unavailable user=' . $username);
+            render_login($target, $forgotMessage);
+            exit;
+        }
+        if (mfa_enabled($userData)) {
+            audit($logFile, 'PASSWORD_RESET_DENIED reason=mfa_enabled');
             render_login($target, $forgotMessage);
             exit;
         }
@@ -78,7 +108,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $payload = [
                 'user' => $username,
                 'exp' => $exp,
-                'kind' => 'password_reset'
+                'kind' => 'password_reset',
+                'auth_version' => $userData['auth_version'] ?? null
             ];
             if (file_put_contents($tokenFile, json_encode($payload, JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
                 throw new RuntimeException('Unable to write password reset token');
@@ -145,6 +176,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
     try {
+        $preflightUser = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+        if (preg_match('/^[A-Za-z0-9._-]+$/D', $preflightUser)) {
+            $preflightData = read_json(USERS_DIR . '/' . $preflightUser . '.json');
+            if (($preflightData['mfa_enabled'] ?? false) !== false) mfa_start_session();
+        }
         $attempts = new LoginAttempts($_SERVER['REMOTE_ADDR'] ?? '');
         $remaining = $attempts->remaining();
         if ($remaining > 0) {
@@ -167,7 +203,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hash = '';
         $passwordMatches = false;
         if ($validInput) {
-            $userJsonPath = __DIR__ . '/../users/' . $username . '.json';
+            $userLock = new UserLock($username);
+            $userJsonPath = USERS_DIR . '/' . $username . '.json';
             $userData = is_file($userJsonPath) ? (json_decode(file_get_contents($userJsonPath), true) ?: []) : [];
             $hash = isset($userData['password_hash']) ? (string)$userData['password_hash'] : '';
             $dummyHash = '$2y$10$YSETlqkcm6Ld7PPnE6rVTeMwSqJW3x5W05X79Q3TzUAkkB2WDFjgG';
@@ -186,6 +223,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
+        if (mfa_enabled($userData)) {
+            if (session_status() !== PHP_SESSION_ACTIVE) {
+                throw new RuntimeException('MFA state changed during login');
+            }
+            $config = webauthn_config();
+            $origin = webauthn_request_origin($config);
+            if (!session_regenerate_id(true)) throw new RuntimeException('Unable to rotate MFA session');
+            $_SESSION['mfa_login'] = [
+                'username' => $username,
+                'origin' => $origin,
+                'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
+                'version' => $userData['auth_version'],
+                'password_hash' => hash('sha256', $hash),
+                'target' => $target,
+                'expires' => time() + 300,
+            ];
+            unset($attempts, $userLock);
+            render_passkey_login();
+            exit;
+        }
+
         $attempts->reset();
         unset($attempts);
     } catch (RuntimeException $e) {
@@ -201,9 +259,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($cookieExpSeconds > 60*60*24*365) { $cookieExpSeconds = 60*60*24*365; }
 
     $exp = time() + $cookieExpSeconds;
-    $payload = ['user' => $username, 'exp' => $exp];
-    $sig = hash_hmac('sha256', $username . '|' . $exp, $secret);
-    $payload['sig'] = $sig;
+    $payload = make_auth_payload($username, $exp, $userData, $secret);
     $session = base64_encode(json_encode($payload));
 
     setcookie('AUTH', $session, [
