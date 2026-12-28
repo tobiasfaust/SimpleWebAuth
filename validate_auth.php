@@ -1,11 +1,13 @@
 #!/usr/bin/env php
 <?php
 // Long-running RewriteMap program to validate the AUTH cookie per request in vhost configuration.
-// Input: a single line (the full Cookie header)
-// Output: "OK" if valid, otherwise "BAD". --frigate also returns the user and role.
+// Input: Cookie|REMOTE_ADDR|X-Forwarded-For|REQUEST_URI|SERVER_NAME
+// Output: OK for authorized requests, DENY for forbidden targets, BAD for invalid authentication.
+// --frigate returns OK:<user>:<role> for authorized requests.
 
 require_once __DIR__ . '/common/utils.php';
 require_once __DIR__ . '/common/user_lock.php';
+require_once __DIR__ . '/common/target_access.php';
 
 $tz = getenv('TZ') ?: 'Europe/Berlin';
 @date_default_timezone_set($tz);
@@ -59,12 +61,13 @@ function parseAuthCookie(string $cookieHeader): ?string {
 }
 
 while (($line = fgets(STDIN)) !== false) {
-    // Erwartetes Format: "<CookieHeader>|<REMOTE_ADDR>|<X-Forwarded-For>|<REQUEST_URI>"
-    $parts = explode('|', trim($line), 4);
+    // Format: Cookie|REMOTE_ADDR|X-Forwarded-For|REQUEST_URI|SERVER_NAME
+    $parts = explode('|', trim($line), 5);
     $cookieHeader = trim($parts[0] ?? '');
     $remoteAddr   = trim($parts[1] ?? '');
     $xff          = trim($parts[2] ?? '');
     $requestUri   = trim($parts[3] ?? '');
+    $serverName   = trim($parts[4] ?? '');
     // IP bestimmen: bevorzugt X-Forwarded-For (erstes Element), sonst REMOTE_ADDR
     $ip = '-';
     if ($xff !== '') {
@@ -101,7 +104,12 @@ while (($line = fgets(STDIN)) !== false) {
                     $userData = [];
                 }
                 if (auth_payload_valid($data, $userData, $secret)) {
-                        if ($frigateMode) {
+                        $targets = array_key_exists('allowed_targets', $userData) ? $userData['allowed_targets'] : [];
+                        if (!preg_match('~^/authadmin(?:/|$)~', $requestUri)
+                            && !target_is_allowed($targets, $serverName, $requestUri)) {
+                            $result = 'DENY';
+                            deny($logFile, 'target_denied user=' . $user . ' target=' . $requestUri, $ip);
+                        } elseif ($frigateMode) {
                             $role = $userData['frigate_role'] ?? 'viewer';
                             if (in_array($role, ['admin', 'viewer'], true)) {
                                 $result = 'OK:' . $user . ':' . $role;
@@ -135,5 +143,5 @@ apachectl -t
 apachectl -k graceful
 
 AUTH=$(php -r '$s=trim(file_get_contents("/var/www/SimpleWebAuth/config/secret.key")); $p=["user"=>"testuser","exp"=>time()+300]; $p["sig"]=hash_hmac("sha256",$p["user"]."|".$p["exp"],$s); echo base64_encode(json_encode($p));')
-echo "AUTH=$AUTH" | /usr/bin/php /var/www/SimpleWebAuth/validate_auth.php
+echo "AUTH=$AUTH|127.0.0.1||/fhem|www.example.com" | /usr/bin/php /var/www/SimpleWebAuth/validate_auth.php
 */

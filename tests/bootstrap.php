@@ -156,13 +156,13 @@ function signedCookie(string $user, int $expiry, string $secret): string {
     return 'AUTH=' . base64_encode(json_encode($payload, JSON_THROW_ON_ERROR));
 }
 
-function validateCookie(string $cookie, bool $frigate = false): string {
+function validateCookie(string $cookie, bool $frigate = false, string $uri = '/authadmin/', string $host = 'example.test'): string {
     global $fixture;
     $command = [PHP_BINARY, $fixture . '/validate_auth.php'];
     if ($frigate) $command[] = '--frigate';
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) throw new RuntimeException('Cannot start validator');
-    fwrite($pipes[0], $cookie . "|127.0.0.1||/test\n");
+    fwrite($pipes[0], $cookie . "|127.0.0.1||" . $uri . "|" . $host . "\n");
     fclose($pipes[0]);
     $output = trim(stream_get_contents($pipes[1]));
     $error = stream_get_contents($pipes[2]);

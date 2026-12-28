@@ -43,6 +43,7 @@ table th {
 span.email-view, span.expiry-view, span.pw-view { cursor: pointer; }
 .passkey-mfa > a { white-space: nowrap; }
 .passkey-mfa > label { display: block; margin-top: 6px; white-space: nowrap; }
+.allowed-targets { display: block; width: 100%; min-width: 180px; box-sizing: border-box; margin-bottom: 6px; }
 .passkey-item { margin-bottom: 14px; }
 .rename-passkey { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* dezentes Stift-Symbol neben dem Passwort */

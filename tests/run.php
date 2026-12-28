@@ -10,6 +10,7 @@ $suites = [
     'admin' => 'admin_cases.php',
     'webauthn' => 'webauthn_cases.php',
     'frigate' => 'frigate_cases.php',
+    'targets' => 'target_cases.php',
 ];
 $requested = array_slice($argv, 1);
 foreach ($requested as $name) {

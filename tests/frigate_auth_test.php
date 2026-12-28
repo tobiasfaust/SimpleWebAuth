@@ -8,6 +8,7 @@ mkdir($dir . '/common', 0700);
 copy(__DIR__ . '/../validate_auth.php', $dir . '/validate_auth.php');
 copy(__DIR__ . '/../common/utils.php', $dir . '/common/utils.php');
 copy(__DIR__ . '/../common/user_lock.php', $dir . '/common/user_lock.php');
+copy(__DIR__ . '/../common/target_access.php', $dir . '/common/target_access.php');
 $secret = 'test-secret';
 file_put_contents($dir . '/config/secret.key', $secret);
 
@@ -22,7 +23,7 @@ function validate(string $dir, string $cookie, bool $frigate): string {
     if ($frigate) $command[] = '--frigate';
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($process)) throw new RuntimeException('Unable to start validator');
-    fwrite($pipes[0], $cookie . "|127.0.0.1||/\n");
+    fwrite($pipes[0], $cookie . "|127.0.0.1||/|example.test\n");
     fclose($pipes[0]);
     $output = trim(stream_get_contents($pipes[1]));
     $error = stream_get_contents($pipes[2]);
@@ -39,17 +40,17 @@ function expectResult(string $expected, string $actual): void {
 try {
     $userFile = $dir . '/config/users/alice.json';
     $cookie = cookieFor('alice', time() + 300, $secret);
-    file_put_contents($userFile, json_encode(['enabled' => 1]));
+    file_put_contents($userFile, json_encode(['enabled' => 1, 'allowed_targets' => ['example.test/']]));
     expectResult('OK', validate($dir, $cookie, false));
     expectResult('OK:alice:viewer', validate($dir, $cookie, true));
 
-    file_put_contents($userFile, json_encode(['enabled' => 1, 'frigate_role' => 'admin']));
+    file_put_contents($userFile, json_encode(['enabled' => 1, 'frigate_role' => 'admin', 'allowed_targets' => ['example.test/']]));
     expectResult('OK:alice:admin', validate($dir, $cookie, true));
     expectResult('OK', validate($dir, $cookie, false));
     expectResult('BAD', validate($dir, cookieFor('alice', time() + 300, 'wrong'), true));
     expectResult('BAD', validate($dir, cookieFor('alice', time() - 1, $secret), true));
 
-    file_put_contents($userFile, json_encode(['enabled' => 1, 'frigate_role' => 'other']));
+    file_put_contents($userFile, json_encode(['enabled' => 1, 'frigate_role' => 'other', 'allowed_targets' => ['example.test/']]));
     expectResult('BAD', validate($dir, $cookie, true));
     expectResult('OK', validate($dir, $cookie, false));
     file_put_contents($userFile, json_encode(['enabled' => 0, 'frigate_role' => 'admin']));
@@ -65,6 +66,7 @@ try {
     unlink($dir . '/validate_auth.php');
     unlink($dir . '/common/utils.php');
     unlink($dir . '/common/user_lock.php');
+    unlink($dir . '/common/target_access.php');
     rmdir($dir . '/config/users');
     rmdir($dir . '/config');
     rmdir($dir . '/audit');

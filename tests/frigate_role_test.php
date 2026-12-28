@@ -5,6 +5,7 @@ foreach (['admin', 'common', 'config', 'config/users', 'audit'] as $name) mkdir(
 copy(__DIR__ . '/../admin/users.php', $dir . '/admin/users.php');
 copy(__DIR__ . '/../common/utils.php', $dir . '/common/utils.php');
 copy(__DIR__ . '/../common/user_lock.php', $dir . '/common/user_lock.php');
+copy(__DIR__ . '/../common/target_access.php', $dir . '/common/target_access.php');
 copy(__DIR__ . '/../common/admin_auth.php', $dir . '/common/admin_auth.php');
 copy(__DIR__ . '/../common/access_control.php', $dir . '/common/access_control.php');
 copy(__DIR__ . '/../common/user_create.php', $dir . '/common/user_create.php');
@@ -55,6 +56,7 @@ try {
     unlink($dir . '/admin/users.php');
     unlink($dir . '/common/utils.php');
     unlink($dir . '/common/user_lock.php');
+    unlink($dir . '/common/target_access.php');
     unlink($dir . '/common/admin_auth.php');
     unlink($dir . '/common/access_control.php');
     unlink($dir . '/common/user_create.php');

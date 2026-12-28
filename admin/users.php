@@ -7,6 +7,7 @@ require_once __DIR__ . '/../common/admin_auth.php';
 require_once __DIR__ . '/../common/mfa.php';
 require_once __DIR__ . '/../common/user_create.php';
 require_once __DIR__ . '/../common/user_create_form.php';
+require_once __DIR__ . '/../common/target_access.php';
 $loggedUser = require_admin();
 $usersDir = USERS_DIR;
 $auditLog = current_audit_log_path();
@@ -79,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $loggedUser = require_admin();
         }
         if (in_array($action, ['create_user', 'update_email', 'set_frigate_role', 'set_expiry', 'set_mfa', 'set_swa_admin',
-            'change_password', 'toggle_enabled', 'delete_user', 'get_user_info'], true)) {
+            'change_password', 'toggle_enabled', 'delete_user', 'get_user_info', 'set_allowed_targets'], true)) {
             $requestedUser = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
             if (!preg_match('/^[A-Za-z0-9._-]+$/D', $requestedUser)) {
                 http_response_code(400);
@@ -94,6 +95,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 echo json_encode(['ok' => false, 'error' => 'operation_failed']);
                 exit;
             }
+        }
+
+        if ($action === 'set_allowed_targets') {
+            $input = $_POST['targets'] ?? null;
+            if (!is_string($input)) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_targets']));
+            }
+            try {
+                $targets = normalize_targets($input);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_targets']));
+            }
+            $jsonPath = $usersDir . '/' . $requestedUser . '.json';
+            $data = read_json($jsonPath);
+            if (!$data || ($data['id'] ?? null) !== $requestedUser) {
+                http_response_code(404);
+                exit(json_encode(['ok' => false, 'error' => 'user_not_found']));
+            }
+            $data['allowed_targets'] = $targets;
+            $data['updated_at'] = time();
+            if (!write_json($jsonPath, $data)) {
+                error_log('SimpleWebAuth: unable to save allowed targets');
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+            }
+            audit($auditLog, 'ADMIN_TARGETS_UPDATED by=' . $loggedUser . ' user=' . $requestedUser);
+            exit(json_encode(['ok' => true, 'targets' => $targets]));
         }
 
         if ($action === 'set_mfa' || $action === 'set_swa_admin') {
@@ -400,6 +430,8 @@ foreach ($jsonFiles as $jsonFile) {
         </div>
 
         <div id="toast" class="toast" style="display:none;"></div>
+        <p class="hint">Zugelassene Ziele: ein Apache-ServerName mit Pfad pro Zeile, z. B. example.com/fhem.
+            Eine Domain mit / erlaubt alle Pfade dieser Domain.</p>
 
         <table>
                 <tr>
@@ -410,10 +442,11 @@ foreach ($jsonFiles as $jsonFile) {
                         <th>Frigate-Rolle</th>
                         <th>SWA-Admin</th>
                         <th>Passkeys / MFA</th>
+                        <th>Zugelassene Apps</th>
                         <th>Aktionen</th>
                 </tr>
                     <?php if (empty($users)): ?>
-                        <tr><td colspan="8">Keine Benutzer vorhanden.</td></tr>
+                        <tr><td colspan="9">Keine Benutzer vorhanden.</td></tr>
                 <?php else: foreach ($users as $u): ?>
                         <tr data-user="<?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?>" data-enabled="<?= isset($u['enabled']) ? (int)$u['enabled'] : 1 ?>">
                                 <td><?= htmlspecialchars($u['id'], ENT_QUOTES, 'UTF-8') ?></td>
@@ -461,6 +494,13 @@ foreach ($jsonFiles as $jsonFile) {
                                         <?= $u['_mfa_display'] ? 'checked' : '' ?>
                                         <?= (!$passkeyCount || $u['_mfa_error']) && !$u['_mfa_display'] ? 'disabled' : '' ?>> MFA</label>
                                     <?php if ($u['_mfa_error']): ?><span class="hint">MFA-Daten fehlerhaft.</span><?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php $targets = array_key_exists('allowed_targets', $u) ? $u['allowed_targets'] : []; ?>
+                                    <?php $targetsValid = is_array($targets) && array_values($targets) === $targets && !array_filter($targets, static fn($v) => !is_string($v)); ?>
+                                    <?php if (!$targetsValid): ?><span class="hint">Fehlerhafte Freigaben bitte ersetzen.</span><?php endif; ?>
+                                    <textarea class="allowed-targets" rows="3" aria-label="Zugelassene Apps"><?= htmlspecialchars($targetsValid ? implode("\n", $targets) : '', ENT_QUOTES, 'UTF-8') ?></textarea>
+                                    <button type="button" class="save-targets">Speichern</button>
                                 </td>
                                 <td>
                                     <button class="btn-toggle"><?= (isset($u['enabled']) ? (int)$u['enabled'] : 1) ? 'Deaktivieren' : 'Aktivieren' ?></button>
@@ -539,6 +579,29 @@ function post(action, body) {
     const target = window.location.pathname; // immer zur aktuellen Seite posten (ohne Query)
     return fetch(target, { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json());
 }
+
+document.querySelectorAll('.save-targets').forEach(button => {
+    button.addEventListener('click', async () => {
+        const row = button.closest('tr[data-user]');
+        const input = row.querySelector('.allowed-targets');
+        button.disabled = true;
+        try {
+            const result = await post('set_allowed_targets', {username: row.dataset.user, targets: input.value});
+            if (!result.ok) {
+                showToast(result.error === 'invalid_targets'
+                    ? 'Ungültiges Ziel. Bitte Domain und Pfad pro Zeile angeben.'
+                    : 'Freigaben konnten nicht gespeichert werden.', false);
+                return;
+            }
+            input.value = result.targets.join('\n');
+            showToast('Freigaben gespeichert.');
+        } catch (error) {
+            showToast('Freigaben konnten nicht gespeichert werden.', false);
+        } finally {
+            button.disabled = false;
+        }
+    });
+});
 
 document.querySelectorAll('.mfa-enabled, .swa-admin').forEach(checkbox => {
     checkbox.addEventListener('change', async () => {

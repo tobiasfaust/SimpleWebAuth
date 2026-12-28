@@ -191,6 +191,7 @@ listen 127.0.0.1:8080
 ## Benutzerkonfiguration anlegen
 1. Admin öffnet `/authadmin` -> Userverwaltung
 1. einen neuen User mit korrekter Emailadresse anlegen
+1. unter **Zugelassene Apps** eine Domain mit Pfad pro Zeile freigeben.
 1. der Benutzer meldet sich mit seinem Passwort an
 1. aus dem Adminbereich ausloggen
 1. wenn der initiale Administrator ersetzt werden soll, zuerst einem anderen
@@ -226,7 +227,44 @@ ungültig.
 
 1. einfach die Zielseite aufrufen, zb. https://mein.server.de/fhem
 2. Login Seite erscheint -> Zugangsdaten eingeben
-3. Zugriff auf `/fhem` funktioniert automatisch solange der Cookie existiert, gültig und nicht abgelaufen ist
+3. Zugriff auf `/fhem` funktioniert mit gültigem Cookie, wenn das Ziel für den Benutzer freigegeben ist.
+
+### Zielfreigaben
+
+Neue und bestehende Benutzer haben zunächst **keine** Zielfreigaben. In der
+Benutzerverwaltung werden unter **Zugelassene Apps** Ziele einzeln pro Zeile
+eingetragen, zum Beispiel:
+
+```text
+frigate.example.com/
+www.example.com/fhem
+www.example.com/xyz
+```
+
+`/fhem` erlaubt genau diesen Pfad und Pfade darunter, aber nicht `/fhem2`.
+`/` erlaubt alle Pfade der Domain. Leer lassen sperrt alle Ziele. Einträge
+enthalten weder `https://`, Port, Wildcards, Query noch Fragment; eine Domain
+ohne Pfad entspricht `/`. Die Domain ist der kanonische Apache-`ServerName`,
+nicht ein `ServerAlias`; Freigaben gelten für alle Ports dieses Servernamens.
+Internationale Domainnamen sind als ASCII/Punycode einzutragen.
+Mehrdeutig kodierte Pfade, doppelte Schrägstriche und Punktsegmente werden
+abgewiesen. Änderungen gelten beim nächsten Request, auch für vorhandene
+Cookies. Der lokale SWA-Adminzugriff unter `/authadmin` ist unabhängig von
+diesen Freigaben.
+
+Die Prüfung gilt für die aufgerufene URL. Andere URLs, interne Umschreibungen
+oder Proxys können zum selben Backend führen; sie müssen bei der Vergabe
+berücksichtigt und Backend-Direktzugriffe separat gesperrt werden.
+
+**Bei einer Aktualisierung:** Jeder geschützte VHost muss die aktuelle
+RewriteMap-Integration aus den Beispielen übernehmen, einschließlich
+`UseCanonicalName On`, `SERVER_NAME` im Map-Schlüssel und Behandlung von
+`DENY` als 403. `/auth` muss auf SWA zeigen und `/authadmin` ausschließlich
+für die SWA-Administration reserviert oder gesperrt sein. Nicht integrierte
+VHosts werden nicht geschützt. Nach Konfigurationsprüfung Apache neu laden:
+Alte RewriteMap-Prozesse prüfen Zielfreigaben bis dahin nicht. Fehlende
+Freigaben sperren auch bestehende Benutzer; zuerst dem Administrator über
+`/authadmin` die gewünschten Ziele zuweisen.
 
 ## Tests
 
@@ -258,7 +296,7 @@ php tests/run.php webauthn admin
 ```
 
 Verfügbare Themen: `common`, `users`, `login`, `setup`, `reset`, `admin`,
-`webauthn` und `frigate`.
+`webauthn`, `frigate` und `targets`.
 
 Die Suite ist thematisch in Dateien für Benutzer, Ersteinrichtung, Anmeldung,
 Passwort-Reset, Administration, WebAuthn und Frigate aufgeteilt. Sie prüft
@@ -271,8 +309,10 @@ E-Mail-Versand durch einen lokalen Test-Stub. Sie verändert keine produktiven
 Daten und versendet keine E-Mails. Die bisherigen Frigate-Tests werden
 ebenfalls ausgeführt.
 
-Der lokale Testserver simuliert die HTTPS-Umgebung; die Tests prüfen weder
-Apache-Zugriffsbeschränkungen und TLS-Konfiguration noch echte
+Die `targets`-Tests starten zusätzlich einen isolierten Apache auf einem
+lokalen Port und benötigen Apache, mod_php und `setsid`. Der lokale PHP-Testserver
+simuliert die HTTPS-Umgebung; die Tests prüfen weder die produktive
+Apache-Konfiguration und TLS-Konfiguration noch echte
 Browser-Interaktionen, iOS oder Hybrid-QR und die Erreichbarkeit externer
 Dienste. Ein Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 
@@ -317,8 +357,9 @@ Dienste. Ein Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 ## Frigate-Proxy-Anmeldung
 
 Für einen entsprechend konfigurierten Frigate-Reverse-Proxy kann
-`validate_auth.php --frigate` bei gültigem Cookie `OK:<Benutzer>:<Rolle>`
-ausgeben. Ohne diese Option bleibt die Ausgabe unverändert `OK` oder `BAD`.
+`validate_auth.php --frigate` bei gültigem Cookie und freigegebenem Ziel
+`OK:<Benutzer>:<Rolle>` ausgeben. Ohne diese Option lautet eine Freigabe `OK`;
+bei verweigertem Ziel lautet die Ausgabe `DENY`, bei fehlender Anmeldung `BAD`.
 Die Benutzerverwaltung bietet pro Benutzer die Frigate-Rollen `viewer` und
 `admin` an; bei bestehenden Benutzern ohne Einstellung gilt `viewer`. Ein
 Frigate-Benutzerkonto ist bei Proxy-Anmeldung nicht erforderlich.
@@ -409,7 +450,7 @@ stellt Frigate auf einer eigenen Subdomain bereit und erwartet:
    apache2ctl -t
    ```
 
-5. In der SimpleWebAuth-Benutzerverwaltung die Frigate-Rollen setzen und die
+5. In der SimpleWebAuth-Benutzerverwaltung die Frigate-Domain freigeben, die Frigate-Rollen setzen und die
    Anmeldung sowie den Kamerazugriff testen. Bestehende Benutzer ohne
    Einstellung sind `viewer`. Ein Frigate-`admin` hat volle Rechte.
 

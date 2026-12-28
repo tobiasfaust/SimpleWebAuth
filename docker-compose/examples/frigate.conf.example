@@ -1,9 +1,18 @@
 # Optionales Beispiel; im Docker-Beispiel nicht aktiviert.
 <VirtualHost *:443>
     ServerName frigate.example.com
+    UseCanonicalName On
 
     ErrorLog /proc/self/fd/2
     CustomLog /proc/self/fd/1 combined
+    ErrorDocument 403 /auth/forbidden.php
+
+    Alias /auth /opt/SimpleWebAuth/public/
+    <Directory /opt/SimpleWebAuth/public>
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
 
     SSLEngine on
     SSLCertificateFile /etc/letsencrypt/live/frigate.example.com/fullchain.pem
@@ -21,8 +30,10 @@
     RewriteRule ^/authadmin(?:/|$) - [F,L]
     RewriteRule ^/auth(?:/|$) - [L]
 
-    RewriteRule ^ - [E=MAPKEY:%{HTTP:Cookie}|%{REMOTE_ADDR}|%{HTTP:X-Forwarded-For}|%{REQUEST_URI}]
+    RewriteRule ^ - [E=MAPKEY:%{HTTP:Cookie}|%{REMOTE_ADDR}|%{HTTP:X-Forwarded-For}|%{REQUEST_URI}|%{SERVER_NAME}]
     RewriteRule ^ - [E=AUTHRES:${frigate_authcheck:%{ENV:MAPKEY}}]
+    RewriteCond %{ENV:AUTHRES} =DENY
+    RewriteRule ^ - [F,END]
     RewriteCond %{ENV:AUTHRES} !^OK:[A-Za-z0-9._-]+:(admin|viewer)$
     RewriteRule ^ /auth/check.php?return=%{REQUEST_URI} [R=302,L,NE]
 
