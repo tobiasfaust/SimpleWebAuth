@@ -65,8 +65,13 @@ function webauthn_base64url_decode(string $value, int $maxLength = 65536): strin
 }
 
 function webauthn_library(string $rpId): \lbuchs\WebAuthn\WebAuthn {
-    $autoload = ROOT_DIR . '/vendor/autoload.php';
-    if (!is_file($autoload)) throw new RuntimeException('WebAuthn library unavailable');
-    require_once $autoload;
+    require_composer_autoload();
+    if (!class_exists(\lbuchs\WebAuthn\WebAuthn::class)) {
+        $autoload = ROOT_DIR . '/vendor/autoload.php';
+        if (is_file($autoload)) require_once $autoload;
+    }
+    if (!class_exists(\lbuchs\WebAuthn\WebAuthn::class)) {
+        throw new RuntimeException('WebAuthn library unavailable');
+    }
     return new \lbuchs\WebAuthn\WebAuthn('SimpleWebAuth', $rpId, ['none'], true);
 }

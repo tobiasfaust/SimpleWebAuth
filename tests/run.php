@@ -38,9 +38,9 @@ try {
         || !copy(__DIR__ . '/mail_stub.php', $fixture . '/mail_stub.php')) {
         throw new RuntimeException('Cannot copy test sources');
     }
-    $vendor = realpath(__DIR__ . '/../vendor');
+    $vendor = realpath(getenv('SWA_TEST_VENDOR_DIR') ?: __DIR__ . '/../vendor');
     if ($vendor === false || !symlink($vendor, $fixture . '/vendor')) {
-        throw new RuntimeException('WebAuthn dependencies are missing; run composer install');
+        throw new RuntimeException('WebAuthn dependencies are missing; install them or set SWA_TEST_VENDOR_DIR');
     }
     require $fixture . '/common/utils.php';
     require $fixture . '/common/webauthn.php';

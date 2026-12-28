@@ -1,6 +1,33 @@
 <?php
 declare(strict_types=1);
 
+    testCase('WebAuthn loads dependencies from the configured Composer autoloader', function () use ($fixture, $vendor) {
+        $settings = readData($fixture . '/config/settings.json');
+        $settings['global']['autoload_path'] = $vendor . '/autoload.php';
+        writeData($fixture . '/config/settings.json', $settings);
+        if (!rename($fixture . '/vendor', $fixture . '/vendor-disabled')) {
+            throw new RuntimeException('Cannot hide fixture vendor directory');
+        }
+        try {
+            $process = proc_open([PHP_BINARY, '-r',
+                'require $argv[1] . "/common/webauthn.php"; webauthn_library("example.test");',
+                $fixture], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+            if (!is_resource($process)) throw new RuntimeException('Cannot start WebAuthn test process');
+            fclose($pipes[0]);
+            $output = stream_get_contents($pipes[1]);
+            $error = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            if (proc_close($process) !== 0) {
+                throw new RuntimeException('Configured WebAuthn autoloader failed: ' . $error . $output);
+            }
+        } finally {
+            if (!rename($fixture . '/vendor-disabled', $fixture . '/vendor')) {
+                throw new RuntimeException('Cannot restore fixture vendor directory');
+            }
+        }
+    });
+
     testCase('WebAuthn requires explicit valid RP ID and HTTPS origin allowlist', function () use ($fixture) {
         rejects(fn() => webauthn_config(), 'Missing WebAuthn configuration accepted');
         $settings = readData($fixture . '/config/settings.json');

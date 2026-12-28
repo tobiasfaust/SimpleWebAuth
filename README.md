@@ -42,7 +42,8 @@ Im Docker-Beispiel werden die Abhängigkeiten beim Image-Build installiert.
 Die dabei erzeugten Composer-Dateien und `vendor/` gehören nicht zum Git-Repository.
 Ohne eingecheckte Lockdatei können spätere Builds neuere kompatible Versionen
 verwenden. Ein vorhandener separater PHPMailer-Autoload-Pfad kann
-weiterverwendet werden.
+weiterverwendet werden. Der in den globalen Einstellungen gesetzte
+`autoload_path` wird für PHPMailer und WebAuthn berücksichtigt.
 
 6. initialen user setzen um sich im admin bereich einloggen zu können
 ```
@@ -238,6 +239,13 @@ Abhängigkeiten. Im Projektverzeichnis ausführen:
 
 ```sh
 php tests/run.php
+```
+
+Liegt `vendor/` außerhalb des Projektverzeichnisses, den Pfad für die Tests
+über `SWA_TEST_VENDOR_DIR` angeben:
+
+```sh
+SWA_TEST_VENDOR_DIR=/opt/php/vendor php tests/run.php
 ```
 
 Beim Docker-Beispiel aus `docker-compose/` stattdessen:
