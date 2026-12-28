@@ -101,9 +101,6 @@ declare(strict_types=1);
         $mfaCsrf = hash_hmac('sha256', 'mfa:' . substr($adminCookie, 5), $testSecret);
         $enable = ['action' => 'set_mfa', 'username' => 'alice', 'enabled' => '1', 'csrf' => $mfaCsrf];
         equals(400, api($enable, $adminCookie)['status'], 'MFA without a passkey accepted');
-        $qr = api(['action' => 'generate_qr', 'username' => 'alice']);
-        parse_str((string)parse_url($qr['json']['link'], PHP_URL_QUERY), $query);
-        $oldMagicToken = $query['token'];
         $oldResetToken = str_repeat('d', 32);
         writeData(tokenFile($oldResetToken), ['user' => 'alice', 'exp' => time() + 300, 'kind' => 'password_reset']);
         $oldCookie = signedCookie('alice', time() + 300, $testSecret);
@@ -113,10 +110,8 @@ declare(strict_types=1);
         enableTestMfa($adminCookie);
         equals('BAD', validateCookie($oldCookie), 'Legacy cookie survived MFA activation');
         equals('BAD', validateCookie($oldCookie, true), 'Frigate accepted old cookie');
-        equals(403, request('/admin/auth.php?token=' . $oldMagicToken)['status'], 'Old magic link bypassed MFA');
         $reset = request('/public/passwordreset.php?token=' . $oldResetToken);
         expect(!str_contains($reset['body'], 'Neues Passwort'), 'Old password reset bypassed MFA');
-        equals(403, api(['action' => 'generate_qr', 'username' => 'alice'])['status'], 'MFA user received magic link');
         $forgot = request('/public/check.php', ['action' => 'forgot', 'username' => 'alice']);
         expect(str_contains($forgot['body'], 'Falls ein entsprechendes Konto existiert'), 'MFA reset leaked account status');
         expect(!fileExists($fixture . '/mail.json'), 'MFA password reset email was sent');
@@ -142,7 +137,6 @@ declare(strict_types=1);
         equals(200, api($disable, $adminCookie)['status'], 'Disable MFA');
         equals('BAD', validateCookie($currentCookie), 'MFA cookie survived disable');
         equals('BAD', validateCookie($oldCookie), 'Legacy cookie revived after disable');
-        equals(403, request('/admin/auth.php?token=' . $oldMagicToken)['status'], 'Old magic link revived after disable');
         expect(!str_contains(request('/public/passwordreset.php?token=' . $oldResetToken)['body'], 'Neues Passwort'),
             'Old reset token revived after disable');
     });
@@ -251,7 +245,9 @@ declare(strict_types=1);
         $second = testAuthenticator();
         registerTestPasskey($first);
         $cookie = registerTestPasskey($second);
-        equals(2, count(readData($fixture . '/config/users/alice.json')['passkeys']), 'Second passkey missing');
+        $passkeys = readData($fixture . '/config/users/alice.json')['passkeys'];
+        equals(2, count($passkeys), 'Second passkey missing');
+        equals(['Passkey 1', 'Passkey 2'], array_column($passkeys, 'name'), 'Default passkey names');
         enableTestMfa($cookie);
         $csrf = hash_hmac('sha256', 'passkeys:' . substr($cookie, 5), $testSecret);
         $remove = ['action' => 'remove', 'username' => 'alice', 'csrf' => $csrf,
@@ -264,6 +260,54 @@ declare(strict_types=1);
         equals(200, api($disable, $cookie)['status'], 'Disable MFA');
         equals(200, webauthnRequest('/admin/passkeys.php', $remove, $cookie)['status'], 'Remove last inactive passkey');
         equals([], readData($fixture . '/config/users/alice.json')['passkeys'], 'Passkey removal not persisted');
+    });
+
+    testCase('Passkey names and creation dates can be managed safely', function () use ($fixture, $testSecret) {
+        configureWebauthnFixture();
+        $first = testAuthenticator();
+        $second = testAuthenticator();
+        $before = time();
+        registerTestPasskey($first);
+        $cookie = registerTestPasskey($second, ' iPhone <Tobias> ');
+        $user = readData($fixture . '/config/users/alice.json');
+        equals('Passkey 1', $user['passkeys'][0]['name'], 'Default passkey name');
+        equals('iPhone <Tobias>', $user['passkeys'][1]['name'], 'Custom passkey name');
+        expect($user['passkeys'][0]['created_at'] >= $before && $user['passkeys'][0]['created_at'] <= time(),
+            'Creation date not saved');
+        $page = request('/admin/passkeys.php?username=alice', null, $cookie);
+        expect(str_contains($page['body'], 'iPhone &lt;Tobias&gt;'), 'Passkey name not escaped');
+        expect(str_contains($page['body'], date('d.m.Y', $user['passkeys'][0]['created_at'])), 'Creation date not displayed');
+
+        unset($user['passkeys'][0]['name'], $user['passkeys'][0]['created_at']);
+        writeData($fixture . '/config/users/alice.json', $user);
+        $page = request('/admin/passkeys.php?username=alice', null, $cookie);
+        expect(str_contains($page['body'], 'value="Passkey 1"'), 'Legacy default name missing');
+        expect(str_contains($page['body'], 'Angelegt: Unbekannt'), 'Missing creation date not handled');
+        enableTestMfa($cookie);
+
+        $id = webauthn_base64url_encode($first['id']);
+        $csrf = hash_hmac('sha256', 'passkeys:' . substr($cookie, 5), $testSecret);
+        equals(400, webauthnRequest('/admin/passkeys.php', ['action' => 'start', 'username' => 'alice',
+            'csrf' => $csrf, 'name' => str_repeat('x', 81)], $cookie)['status'], 'Invalid registration name accepted');
+        $rename = ['action' => 'rename', 'username' => 'alice', 'csrf' => $csrf, 'id' => $id, 'name' => '  Mein iPhone  '];
+        equals(403, webauthnRequest('/admin/passkeys.php', array_replace($rename, ['csrf' => 'invalid']), $cookie)['status'],
+            'Rename without CSRF accepted');
+        foreach ([' ', str_repeat('x', 81), "bad\nname"] as $invalid) {
+            equals(400, webauthnRequest('/admin/passkeys.php', array_replace($rename, ['name' => $invalid]), $cookie)['status'],
+                'Invalid passkey name accepted');
+        }
+        equals(400, webauthnRequest('/admin/passkeys.php', array_replace($rename, ['id' => 'unknown']), $cookie)['status'],
+            'Unknown passkey renamed');
+        equals(200, webauthnRequest('/admin/passkeys.php', $rename, $cookie)['status'], 'Passkey rename failed');
+        $updated = readData($fixture . '/config/users/alice.json');
+        equals('Mein iPhone', $updated['passkeys'][0]['name'], 'Renamed passkey not saved');
+        equals($user['passkeys'][0]['public_key'], $updated['passkeys'][0]['public_key'], 'Passkey key changed during rename');
+        expect(mfa_enabled($updated), 'Renaming disabled MFA');
+        $session = startTestMfaLogin();
+        $start = webauthnRequest('/public/mfa.php', ['action' => 'start'], $session);
+        $assertion = assertionResponse($start['json']['options'], $first, 1);
+        equals(200, webauthnRequest('/public/mfa.php', ['action' => 'finish', 'response' => json_encode($assertion)], $session)['status'],
+            'Renamed passkey cannot authenticate');
     });
 
     testCase('Administrator can disable MFA when passkey data is damaged', function () use ($fixture, $testSecret) {

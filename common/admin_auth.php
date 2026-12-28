@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/utils.php';
 require_once __DIR__ . '/user_lock.php';
+require_once __DIR__ . '/access_control.php';
 
 function current_admin(): ?string {
     $cookie = $_COOKIE['AUTH'] ?? null;
@@ -19,6 +20,7 @@ function current_admin(): ?string {
 }
 
 function require_admin(): string {
+    require_local_access();
     try {
         $username = current_admin();
     } catch (RuntimeException $e) {

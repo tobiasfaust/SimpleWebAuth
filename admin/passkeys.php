@@ -2,6 +2,32 @@
 require_once __DIR__ . '/../common/admin_auth.php';
 require_once __DIR__ . '/../common/mfa.php';
 
+function passkey_name($value): string {
+    if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+        throw new InvalidArgumentException('Invalid passkey name');
+    }
+    $name = trim($value);
+    if (mb_strlen($name, 'UTF-8') > 80 || preg_match('/[\x00-\x1f\x7f]/', $name)) {
+        throw new InvalidArgumentException('Invalid passkey name');
+    }
+    return $name;
+}
+
+function displayed_passkey_name(array $credential, int $index): string {
+    $name = $credential['name'] ?? '';
+    return is_string($name) && trim($name) !== '' ? $name : 'Passkey ' . ($index + 1);
+}
+
+function default_passkey_name(array $credentials): string {
+    $names = [];
+    foreach ($credentials as $index => $credential) {
+        $names[] = displayed_passkey_name($credential, $index);
+    }
+    $number = 1;
+    while (in_array('Passkey ' . $number, $names, true)) $number++;
+    return 'Passkey ' . $number;
+}
+
 $admin = require_admin();
 $csrf = admin_csrf_token('passkeys');
 $username = $_SERVER['REQUEST_METHOD'] === 'POST'
@@ -45,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $credentials = mfa_credentials($user);
 
         if ($action === 'start') {
+            $name = passkey_name($_POST['name'] ?? '');
             if (!isset($user['webauthn_user_handle'])) {
                 $user['webauthn_user_handle'] = webauthn_base64url_encode(random_bytes(32));
                 if (!write_json($path, $user)) throw new RuntimeException('Unable to save passkey user handle');
@@ -62,6 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'auth' => hash('sha256', $_COOKIE['AUTH']),
                 'origin' => $origin,
                 'handle' => $user['webauthn_user_handle'],
+                'name' => $name,
                 'challenge' => webauthn_base64url_encode($webauthn->getChallenge()->getBinaryString()),
                 'expires' => time() + 120,
             ];
@@ -112,11 +140,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             }
+            $name = passkey_name($pending['name'] ?? '');
             $credentials[] = ['id' => $id, 'public_key' => $credential->credentialPublicKey,
+                'name' => $name !== '' ? $name : default_passkey_name($credentials),
                 'sign_count' => $credential->signatureCounter, 'created_at' => time()];
             $user['passkeys'] = $credentials;
             if (!write_json($path, $user)) throw new RuntimeException('Unable to save passkey');
             audit(current_audit_log_path(), 'ADMIN_PASSKEY_ADDED by=' . $admin . ' user=' . $username);
+            exit(json_encode(['ok' => true]));
+        }
+
+        if ($action === 'rename') {
+            $id = $_POST['id'] ?? null;
+            $name = passkey_name($_POST['name'] ?? null);
+            if (!is_string($id) || $name === '') throw new InvalidArgumentException('Invalid passkey name or ID');
+            $found = false;
+            foreach ($credentials as $index => $credential) {
+                if (hash_equals($credential['id'], $id)) {
+                    $credentials[$index]['name'] = $name;
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) throw new InvalidArgumentException('Passkey not found');
+            $user['passkeys'] = $credentials;
+            if (!write_json($path, $user)) throw new RuntimeException('Unable to rename passkey');
+            audit(current_audit_log_path(), 'ADMIN_PASSKEY_RENAMED by=' . $admin . ' user=' . $username);
             exit(json_encode(['ok' => true]));
         }
 
@@ -174,11 +223,21 @@ unset($userLock);
 <p>Die Registrierung wird auf dem Gerät des Benutzers bestätigt.</p>
 <ul>
 <?php foreach ($credentials as $index => $credential): ?>
-    <li>Passkey <?= $index + 1 ?>
-        <button type="button" class="remove" data-id="<?= htmlspecialchars($credential['id'], ENT_QUOTES, 'UTF-8') ?>">Entfernen</button>
+    <li class="passkey-item">
+        <form class="rename-passkey" data-id="<?= htmlspecialchars($credential['id'], ENT_QUOTES, 'UTF-8') ?>">
+            <label for="passkey-name-<?= $index ?>">Name</label>
+            <input id="passkey-name-<?= $index ?>" type="text" maxlength="80" required
+                value="<?= htmlspecialchars(displayed_passkey_name($credential, $index), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
+            <button type="submit">Namen speichern</button>
+            <button type="button" class="remove" data-id="<?= htmlspecialchars($credential['id'], ENT_QUOTES, 'UTF-8') ?>">Entfernen</button>
+        </form>
+        <div class="hint">Angelegt: <?= is_int($credential['created_at'] ?? null) && $credential['created_at'] > 0
+            ? htmlspecialchars(date('d.m.Y', $credential['created_at']), ENT_QUOTES, 'UTF-8') : 'Unbekannt' ?></div>
     </li>
 <?php endforeach; ?>
 </ul>
+<label for="new-passkey-name">Name für neuen Passkey (optional)</label>
+<input type="text" id="new-passkey-name" maxlength="80" placeholder="<?= htmlspecialchars(default_passkey_name($credentials), ENT_QUOTES, 'UTF-8') ?>">
 <button type="button" id="register">Passkey hinzufügen</button>
 <p id="message" role="status"></p>
 <p><a href="users.php">Zurück zur Benutzerverwaltung</a></p>
@@ -198,7 +257,7 @@ async function post(action, fields = {}) {
 document.getElementById('register').addEventListener('click', async () => {
     const message = document.getElementById('message');
     try {
-        const {options} = await post('start');
+        const {options} = await post('start', {name: document.getElementById('new-passkey-name').value});
         const response = await swaWebAuthn.create(options);
         await post('finish', {response: JSON.stringify(response)});
         location.reload();
@@ -211,6 +270,15 @@ document.getElementById('register').addEventListener('click', async () => {
         }
     }
 });
+document.querySelectorAll('.rename-passkey').forEach(form => form.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        await post('rename', {id: form.dataset.id, name: form.querySelector('input').value});
+        location.reload();
+    } catch (error) {
+        document.getElementById('message').textContent = 'Der Passkey-Name konnte nicht gespeichert werden.';
+    }
+}));
 document.querySelectorAll('.remove').forEach(button => button.addEventListener('click', async () => {
     if (!confirm('Diesen Passkey entfernen?')) return;
     try {

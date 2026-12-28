@@ -5,9 +5,10 @@ require_once __DIR__ . '/../common/utils.php';
 require_once __DIR__ . '/../common/user_lock.php';
 require_once __DIR__ . '/../common/admin_auth.php';
 require_once __DIR__ . '/../common/mfa.php';
+require_once __DIR__ . '/../common/user_create.php';
+require_once __DIR__ . '/../common/user_create_form.php';
 $loggedUser = require_admin();
 $usersDir = USERS_DIR;
-$tokensDir = TOKENS_DIR;
 $auditLog = current_audit_log_path();
 
 require_once __DIR__ . '/../common/utils.php';
@@ -68,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (in_array($action, ['set_swa_admin', 'delete_user', 'toggle_enabled'], true)) {
+        if (in_array($action, ['create_user', 'set_swa_admin', 'delete_user', 'toggle_enabled'], true)) {
             $adminLock = fopen(AUDIT_DIR . '/administrators.lock', 'c');
             if ($adminLock === false || !flock($adminLock, LOCK_EX)) {
                 error_log('SimpleWebAuth: unable to lock administrator state');
@@ -78,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $loggedUser = require_admin();
         }
         if (in_array($action, ['create_user', 'update_email', 'set_frigate_role', 'set_expiry', 'set_mfa', 'set_swa_admin',
-            'change_password', 'toggle_enabled', 'delete_user', 'generate_qr', 'get_user_info'], true)) {
+            'change_password', 'toggle_enabled', 'delete_user', 'get_user_info'], true)) {
             $requestedUser = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
             if (!preg_match('/^[A-Za-z0-9._-]+$/D', $requestedUser)) {
                 http_response_code(400);
@@ -149,41 +150,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($action === 'create_user') {
-                $username = trim($_POST['username'] ?? '');
-                $email = trim($_POST['email'] ?? '');
-            $password = (string)($_POST['password'] ?? '');
-            $password2 = (string)($_POST['password2'] ?? '');
-                if ($username === '' || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
-                        http_response_code(400);
-                        echo json_encode(['ok' => false, 'error' => 'invalid_username']);
-                        exit;
-                }
-                $jsonPath = $usersDir . '/' . $username . '.json';
-                if (is_file($jsonPath)) {
-                        http_response_code(409);
-                        echo json_encode(['ok' => false, 'error' => 'user_exists']);
-                        exit;
-                }
-            if ($password === '' || $password2 === '' || $password !== $password2) {
+            $admin = $_POST['swa_admin'] ?? '0';
+            if ($admin !== '0' && $admin !== '1') {
                 http_response_code(400);
-                echo json_encode(['ok' => false, 'error' => 'password_mismatch']);
-                exit;
+                exit(json_encode(['ok' => false, 'error' => 'invalid_admin']));
             }
-            if (!password_complexity_ok($password)) {
+            $result = new_user_data($_POST, $admin === '1');
+            if (isset($result['error'])) {
                 http_response_code(400);
-                echo json_encode(['ok' => false, 'error' => 'password_weak']);
-                exit;
+                exit(json_encode(['ok' => false, 'error' => $result['error']]));
             }
-            $hash = password_hash($password, PASSWORD_DEFAULT);
-                $data = ensure_user_json($usersDir, $username);
-                $data['email'] = $email;
-                $data['updated_at'] = time();
-                $data['last_pw_generated_at'] = $data['updated_at'];
-                $data['password_hash'] = $hash;
-                write_json($jsonPath, $data);
-                audit($auditLog, 'ADMIN_USER_CREATED user=' . $username);
+            $data = $result['user'];
+            $username = $data['id'];
+            $jsonPath = $usersDir . '/' . $username . '.json';
+            if (is_file($jsonPath)) {
+                http_response_code(409);
+                exit(json_encode(['ok' => false, 'error' => 'user_exists']));
+            }
+            if (!write_json($jsonPath, $data)) {
+                error_log('SimpleWebAuth: unable to create user');
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+            }
+            audit($auditLog, 'ADMIN_USER_CREATED user=' . $username);
             echo json_encode(['ok' => true, 'user' => $username]);
-                exit;
+            exit;
         }
 
         if ($action === 'update_email') {
@@ -328,32 +319,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
         }
 
-        if ($action === 'generate_qr') {
-                $username = trim($_POST['username'] ?? '');
-                $data = ensure_user_json($usersDir, $username);
-                if (mfa_enabled($data)) {
-                    http_response_code(403);
-                    echo json_encode(['ok' => false, 'error' => 'mfa_enabled']);
-                    exit;
-                }
-                // Alte, abgelaufene Tokens löschen
-                purge_expired_tokens($tokensDir);
-                $t = bin2hex(random_bytes(16));
-                $exp = time() + 900; // Token gültig für 15 Minuten
-                $tokenData = ['user' => $username, 'exp' => $exp, 'kind' => 'login',
-                    'auth_version' => $data['auth_version'] ?? null];
-                if (file_put_contents($tokensDir . '/' . $t . '.json', json_encode($tokenData), LOCK_EX) === false) {
-                    error_log('SimpleWebAuth: unable to save magic-link token');
-                    http_response_code(500);
-                    exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
-                }
-                audit($auditLog, 'ADMIN_TOKEN_CREATED user=' . $username);
-                $link = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://')
-                            . $_SERVER['HTTP_HOST'] . '/authadmin/auth.php?token=' . $t;
-                echo json_encode(['ok' => true, 'link' => $link]);
-                exit;
-        }
-
         if ($action === 'get_user_info') {
             $username = trim($_POST['username'] ?? '');
             $data = ensure_user_json($usersDir, $username);
@@ -489,7 +454,7 @@ foreach ($jsonFiles as $jsonFile) {
                                         <?= ($u['swa_admin'] ?? false) === true ? 'checked' : '' ?>
                                         <?= $u['id'] === $loggedUser ? 'disabled' : '' ?>>
                                 </td>
-                                <td>
+                                <td class="passkey-mfa">
                                     <?php $passkeyCount = $u['_passkey_count']; ?>
                                     <a href="passkeys.php?username=<?= rawurlencode($u['id']) ?>">Passkeys (<?= $passkeyCount ?>)</a>
                                     <label><input type="checkbox" class="mfa-enabled" aria-label="MFA aktivieren"
@@ -498,7 +463,6 @@ foreach ($jsonFiles as $jsonFile) {
                                     <?php if ($u['_mfa_error']): ?><span class="hint">MFA-Daten fehlerhaft.</span><?php endif; ?>
                                 </td>
                                 <td>
-                                    <button class="btn-qr" <?= $u['_mfa_display'] || $u['_mfa_error'] ? 'disabled' : '' ?>>QR-Code</button>
                                     <button class="btn-toggle"><?= (isset($u['enabled']) ? (int)$u['enabled'] : 1) ? 'Deaktivieren' : 'Aktivieren' ?></button>
                                     <button class="btn-info">Info</button>
                                     <button class="btn-delete danger">Löschen</button>
@@ -512,29 +476,7 @@ foreach ($jsonFiles as $jsonFile) {
         </p>
 </div>
 
-<!-- Create User Modal -->
-<div id="modalCreate" class="modal" style="display:none;">
-    <div class="modal-content">
-        <h3>Benutzer anlegen</h3>
-        <label>Benutzername</label>
-        <input type="text" id="createUsername" placeholder="username">
-        <label>Email</label>
-        <input type="email" id="createEmail" placeholder="name@example.com">
-        <label>Passwort</label>
-        <div class="input-group">
-            <input type="password" id="createPw1" placeholder="Passwort">
-        </div>
-        <div class="input-group">
-            <input type="password" id="createPw2" placeholder="Passwort wiederholen">
-        </div>
-        <div class="hint">Mindestens 3 Gruppen: Großbuchstaben, Kleinbuchstaben, Zahlen, Sonderzeichen.</div>
-        <div class="modal-actions">
-            <button id="createSave">Speichern</button>
-            <button id="createCancel" class="secondary">Abbrechen</button>
-        </div>
-        <div id="createHint" class="hint"></div>
-    </div>
-</div>
+<?php render_user_create_form(); ?>
 
 <!-- Confirm Delete Modal -->
 <div id="modalDelete" class="modal" style="display:none;">
@@ -612,7 +554,6 @@ document.querySelectorAll('.mfa-enabled, .swa-admin').forEach(checkbox => {
                 location.href = '/auth/check.php?return=%2Fauthadmin%2Fusers.php';
                 return;
             }
-            if (mfa) checkbox.closest('tr[data-user]').querySelector('.btn-qr').disabled = result.enabled;
             showToast(mfa ? 'MFA-Einstellung gespeichert.' : 'Administratorrolle gespeichert.');
         } catch (error) {
             checkbox.checked = !checkbox.checked;
@@ -688,19 +629,6 @@ document.querySelectorAll('tr[data-user]').forEach(row => {
     };
     e.addEventListener('blur', commitExp);
     e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitExp(); });
-});
-
-// Generate QR on click
-document.querySelectorAll('.btn-qr').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const row = btn.closest('tr[data-user]');
-        const username = row.getAttribute('data-user');
-        post('generate_qr', { username }).then(resp => {
-            if (resp.ok && resp.link) {
-                window.location.href = 'qrcode.php?link=' + encodeURIComponent(resp.link);
-            }
-        });
-    });
 });
 
 // Cookie deaktivieren mit Bestätigungsdialog
@@ -794,7 +722,8 @@ document.getElementById('btnCreate').addEventListener('click', () => {
 document.getElementById('createCancel').addEventListener('click', () => {
     document.getElementById('modalCreate').style.display = 'none';
 });
-document.getElementById('createSave').addEventListener('click', () => {
+document.getElementById('userCreateForm').addEventListener('submit', event => {
+    event.preventDefault();
     const username = document.getElementById('createUsername').value.trim();
     const email = document.getElementById('createEmail').value.trim();
     const password = document.getElementById('createPw1').value;
@@ -807,7 +736,8 @@ document.getElementById('createSave').addEventListener('click', () => {
         document.getElementById('createHint').textContent = 'Passwort ist zu schwach (mind. 3 Gruppen).';
         return;
     }
-    post('create_user', { username, email, password, password2 }).then(resp => {
+    const swa_admin = document.getElementById('createAdmin').checked ? '1' : '0';
+    post('create_user', { username, email, password, password2, swa_admin }).then(resp => {
         if (resp.ok) {
             document.getElementById('modalCreate').style.display = 'none';
             location.reload();

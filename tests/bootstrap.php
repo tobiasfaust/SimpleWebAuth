@@ -98,7 +98,7 @@ function resetFixture(): void {
 function request(string $path, ?array $post = null, ?string $cookie = null, ?string $sourceIp = null, array $extraHeaders = []): array {
     global $baseUrl, $testSecret;
     $headers = ['Connection: close'];
-    if ($cookie === null && str_starts_with($path, '/admin/') && !str_starts_with($path, '/admin/auth.php')) {
+    if ($cookie === null && str_starts_with($path, '/admin/')) {
         $cookie = signedCookie('testadmin', time() + 300, $testSecret);
     }
     if (str_starts_with($path, '/admin/settings.php') && $post !== null && !array_key_exists('csrf', $post)

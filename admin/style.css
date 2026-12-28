@@ -41,6 +41,10 @@ table th {
     background:#eee;
 }
 span.email-view, span.expiry-view, span.pw-view { cursor: pointer; }
+.passkey-mfa > a { white-space: nowrap; }
+.passkey-mfa > label { display: block; margin-top: 6px; white-space: nowrap; }
+.passkey-item { margin-bottom: 14px; }
+.rename-passkey { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* dezentes Stift-Symbol neben dem Passwort */
 .pw-icon {
     margin-left: 6px;
@@ -104,6 +108,8 @@ a.button-link:hover { background:#eee; text-decoration: none; }
 .modal-content h3 { margin-top:0; }
 .modal-content label { display:block; margin:10px 0 4px; }
 .modal-content input { width:100%; padding:8px; border:1px solid #ccc; border-radius:4px; }
+.modal-content .create-admin { display:flex; align-items:center; gap:6px; }
+.modal-content .create-admin input { width:auto; }
 .modal-actions { display:flex; gap:10px; margin-top:15px; }
 .hint { margin-top:10px; color:#555; font-size: 13px; }
 

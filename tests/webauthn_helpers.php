@@ -62,11 +62,13 @@ function configureWebauthnFixture(): void {
     writeData($fixture . '/config/settings.json', $settings);
 }
 
-function registerTestPasskey(array $device): string {
+function registerTestPasskey(array $device, ?string $name = null): string {
     global $fixture, $testSecret;
     $adminCookie = signedCookie('testadmin', time() + 300, $testSecret);
     $csrf = hash_hmac('sha256', 'passkeys:' . substr($adminCookie, 5), $testSecret);
-    $start = webauthnRequest('/admin/passkeys.php', ['action' => 'start', 'username' => 'alice', 'csrf' => $csrf], $adminCookie);
+    $startData = ['action' => 'start', 'username' => 'alice', 'csrf' => $csrf];
+    if ($name !== null) $startData['name'] = $name;
+    $start = webauthnRequest('/admin/passkeys.php', $startData, $adminCookie);
     if ($start['status'] !== 200) {
         preg_match_all('/^.*SimpleWebAuth.*$/m', file_get_contents($fixture . '/server.log'), $matches);
         throw new RuntimeException('Passkey registration start failed: ' . ($matches[0][count($matches[0]) - 1] ?? $start['body']));

@@ -11,7 +11,10 @@ declare(strict_types=1);
         $user = readData($fixture . '/config/users/bob.json');
         expect(password_verify('Password1!', $user['password_hash']), 'Password hash incorrect');
         equals('bob@example.test', $user['email'], 'User email');
+        expect($user['swa_admin'] === false, 'Unexpected administrator role');
         equals(409, api($base)['status'], 'Duplicate user');
+        expect(api(array_replace($base, ['username' => 'carol', 'swa_admin' => '1']))['json']['ok'], 'Create administrator');
+        expect(readData($fixture . '/config/users/carol.json')['swa_admin'] === true, 'Administrator role not saved');
     });
 
     testCase('User updates, enablement and deletion', function () use ($fixture) {

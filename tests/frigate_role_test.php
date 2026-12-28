@@ -6,6 +6,9 @@ copy(__DIR__ . '/../admin/users.php', $dir . '/admin/users.php');
 copy(__DIR__ . '/../common/utils.php', $dir . '/common/utils.php');
 copy(__DIR__ . '/../common/user_lock.php', $dir . '/common/user_lock.php');
 copy(__DIR__ . '/../common/admin_auth.php', $dir . '/common/admin_auth.php');
+copy(__DIR__ . '/../common/access_control.php', $dir . '/common/access_control.php');
+copy(__DIR__ . '/../common/user_create.php', $dir . '/common/user_create.php');
+copy(__DIR__ . '/../common/user_create_form.php', $dir . '/common/user_create_form.php');
 copy(__DIR__ . '/../common/mfa.php', $dir . '/common/mfa.php');
 copy(__DIR__ . '/../common/webauthn.php', $dir . '/common/webauthn.php');
 file_put_contents($dir . '/config/secret.key', 'test-secret');
@@ -16,7 +19,7 @@ $adminCookie = base64_encode(json_encode($payload));
 
 function updateRole(string $dir, array $post): array {
     global $adminCookie;
-    $code = '$_SERVER["REQUEST_METHOD"]="POST"; $_COOKIE["AUTH"]=$argv[3];'
+    $code = '$_SERVER["REQUEST_METHOD"]="POST"; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_COOKIE["AUTH"]=$argv[3];'
         . '$_POST=json_decode($argv[2], true); require $argv[1];';
     $process = proc_open([PHP_BINARY, '-r', $code, $dir . '/admin/users.php', json_encode($post), $adminCookie],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
@@ -53,6 +56,9 @@ try {
     unlink($dir . '/common/utils.php');
     unlink($dir . '/common/user_lock.php');
     unlink($dir . '/common/admin_auth.php');
+    unlink($dir . '/common/access_control.php');
+    unlink($dir . '/common/user_create.php');
+    unlink($dir . '/common/user_create_form.php');
     unlink($dir . '/common/mfa.php');
     unlink($dir . '/common/webauthn.php');
     foreach (['admin', 'common', 'config/users', 'config', 'audit'] as $name) rmdir($dir . '/' . $name);

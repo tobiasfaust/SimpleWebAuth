@@ -58,8 +58,6 @@ declare(strict_types=1);
         $audit = request('/admin/audit.php?day=2026-01-02');
         expect(str_contains($audit['body'], 'newer &lt;test&gt;'), 'Audit escaping');
         expect(strpos($audit['body'], 'newer &lt;test&gt;') < strpos($audit['body'], 'older'), 'Audit order');
-        $qr = request('/admin/qrcode.php?link=' . rawurlencode('https://example.test/?x=<tag>'));
-        expect(str_contains($qr['body'], '&lt;tag&gt;'), 'QR link escaping');
         $logout = request('/admin/index.php?logout=1');
         equals(302, $logout['status'], 'Logout redirect');
         equals('/authadmin', $logout['headers']['location'][0] ?? '', 'Logout target');
@@ -73,7 +71,7 @@ declare(strict_types=1);
         $nonAdmin = signedCookie('alice', time() + 300, $testSecret);
         $forged = signedCookie('testadmin', time() + 300, 'wrong-secret');
         foreach (['/admin/index.php', '/admin/users.php', '/admin/settings.php',
-                  '/admin/audit.php', '/admin/qrcode.php', '/admin/passkeys.php?username=alice'] as $path) {
+                  '/admin/audit.php', '/admin/passkeys.php?username=alice'] as $path) {
             equals(403, request($path, null, '')['status'], 'Anonymous admin access: ' . $path);
             equals(403, request($path, null, $nonAdmin)['status'], 'Non-admin access: ' . $path);
             equals(403, request($path, null, $forged)['status'], 'Forged admin access: ' . $path);

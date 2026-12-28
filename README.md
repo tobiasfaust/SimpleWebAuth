@@ -1,5 +1,6 @@
 ## Zweck
-Dieses Projekt bietet browserbasierte passwortlose Authentifizierung per QR-Code (Magic-Link) oder Login mit persistentem Cookie. Es soll eine einfache Basic-Auth ersetzen.
+Dieses Projekt bietet browserbasierte Anmeldung mit Passwort, optionalem
+Passkey und persistentem Cookie. Es soll eine einfache Basic-Auth ersetzen.
 Falls ein gültiges Authentifizierungs-cookie vorliegt wird man transparent zur Applikation weitergeleitet. Andernfalls muss man sich einmal anmelden um das Cookie zu setzen. Anschließend wird man zur Applikation weitergeleitet.
 <br>
 Voraussetzungen ist der Betrieb und Konfiguration eines eigenen Apache2 Webservers.
@@ -27,7 +28,7 @@ chmod 600 /var/www/SimpleWebAuth/config/secret.key
 4. PHP-Erweiterungen und Composer installieren
 ```
 apt-get update
-apt-get install -y --no-install-recommends git whois openssl ca-certificates composer zip unzip php-mbstring
+apt-get install -y --no-install-recommends git openssl ca-certificates composer zip unzip php-mbstring
 ```
 5. PHPMailer und WebAuthn-Bibliothek installieren:
 
@@ -45,17 +46,16 @@ verwenden. Ein vorhandener separater PHPMailer-Autoload-Pfad kann
 weiterverwendet werden. Der in den globalen Einstellungen gesetzte
 `autoload_path` wird für PHPMailer und WebAuthn berücksichtigt.
 
-6. initialen user setzen um sich im admin bereich einloggen zu können
-```
-ts="$(date +%s)"
-pw_hash="$(mkpasswd --method=bcrypt --rounds=10 'password')"
-cat > /var/www/SimpleWebAuth/config/users/user1.json <<EOF
-{"id":"user1","email":"user1@example.com","updated_at":$ts,"cookie_exp_seconds":3600,"last_cookie_created_at":0,"enabled":1,"swa_admin":true,"password_hash":"$pw_hash","last_pw_generated_at":$ts}
-EOF
-chown www-data:www-data /var/www/SimpleWebAuth/config/users/user1.json
-chmod 600 /var/www/SimpleWebAuth/config/users/user1.json
-```
-Das Beispielpasswort vor der Verwendung ersetzen. Bei einer bestehenden
+6. Erste Anmeldung öffnen und den initialen Administrator im angezeigten
+Formular anlegen. Die Ersteinrichtung ist nur bei leerem `config/users/`
+und ausschließlich von `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+`127.0.0.1` oder `::1` aus möglich. PHP-Sessions und das `audit/`-Verzeichnis
+müssen für den Webserver beschreibbar sein. Danach mit dem selbst gewählten
+Passwort anmelden. Mail und Passkeys benötigen Composer; die Erstanlage,
+Passwortanmeldung und Einstellungen funktionieren auch ohne gültigen
+Composer-Pfad. Diesen gegebenenfalls unter Einstellungen korrigieren.
+
+Bei einer bestehenden
 Installation muss vor der Aktualisierung mindestens ein ausdrücklich
 berechtigter Benutzer das Feld `"swa_admin": true` in seiner Benutzerdatei
 erhalten. Die SWA-Administratorrolle ist unabhängig von der Frigate-Rolle.
@@ -144,17 +144,17 @@ docker compose up -d --build
 Das selbstsignierte Zertifikat ist nur für lokale Tests geeignet und muss im
 Browser als vertrauenswürdig eingerichtet werden. Für andere Hosts und
 öffentliche Installationen sind gültige Zertifikate, passende Origins und eine
-zusätzliche Netzbeschränkung für `/authadmin` erforderlich.
+Netzbeschränkungen für `/authadmin` erforderlich.
 
-Beim Image-Build werden ein zufälliger Schlüssel und der Beispieladministrator
-`admin` mit dem öffentlich bekannten Passwort `password` erzeugt. Beim ersten
-Start kopiert Docker diese Dateien in das leere benannte Konfigurationsvolume.
+Beim Image-Build wird ein zufälliger Schlüssel erzeugt. Beim ersten
+Start kopiert Docker ihn und das leere Benutzerverzeichnis in das benannte
+Konfigurationsvolume.
 Ein bereits befülltes Volume bleibt unverändert; die Host-Verzeichnisse müssen
 vorher existieren. Konfiguration und Audit-Daten liegen physisch unter
 `/srv/SimpleWebAuth/config` bzw. `/srv/SimpleWebAuth/audit`.
 
-**Sofort nach dem Start** unter `https://localhost:18443/authadmin/` anmelden
-und das Beispielpasswort durch ein sicheres Passwort ersetzen. Für Passkeys
+Nach dem Start `https://localhost:18443/authadmin/` öffnen und den ersten
+Administrator wie oben beschrieben anlegen. Für Passkeys
 die WebAuthn-Einstellungen wie oben beschrieben setzen; für dieses lokale
 Beispiel sind RP-ID `localhost` und Origin `https://localhost:18443`.
 
@@ -191,7 +191,7 @@ listen 127.0.0.1:8080
 ## Benutzerkonfiguration anlegen
 1. Admin öffnet `/authadmin` -> Userverwaltung
 1. einen neuen User mit korrekter Emailadresse anlegen
-1. entweder gleich auf dem Gerät mittels QR-Code Button den Token setzen oder später mittels initialem Login mit dem neuen User
+1. der Benutzer meldet sich mit seinem Passwort an
 1. aus dem Adminbereich ausloggen
 1. wenn der initiale Administrator ersetzt werden soll, zuerst einem anderen
    Benutzer die SWA-Administratorrolle geben und dessen Anmeldung prüfen. Erst
@@ -204,6 +204,9 @@ mindestens einen Passkey auf dem Gerät des Benutzers und aktiviert anschließen
 die MFA-Checkbox. Mehrere Passkeys können registriert werden; bei aktivem MFA
 ist das Entfernen des letzten Passkeys nicht möglich. Nur SWA-Administratoren
 können Passkeys verwalten und MFA aktivieren oder im Notfall deaktivieren.
+Passkeys können bei der Registrierung benannt und später umbenannt werden.
+Ohne Eingabe wird ein Standardname wie „Passkey 1“ vergeben. Das Anlagedatum
+wird angezeigt, sofern es gespeichert ist; bestehende Passkeys bleiben nutzbar.
 
 Bei aktivem MFA sind **Passwort und Passkey** erforderlich; eine lokale
 Benutzerprüfung am Gerät ist verpflichtend. Der Browser bietet gegebenenfalls
@@ -215,17 +218,11 @@ Ein auf dem iPhone registrierter Passkey kann anschließend auch für die
 Anmeldung am PC per QR-Code verwendet werden, sofern der Browser dies anbietet.
 
 Beim Aktivieren und Deaktivieren werden bestehende Anmeldungscookies dieses
-Benutzers ungültig. Magic-Links und Passwort-Reset sind für Benutzer mit
-aktivem MFA gesperrt; ältere Links bleiben auch nach dem Deaktivieren
+Benutzers ungültig. Passwort-Reset ist für Benutzer mit
+aktivem MFA gesperrt; ältere Reset-Links bleiben auch nach dem Deaktivieren
 ungültig.
 
 ## Nutzung
-
-1. QR-Code für Magic-Link erzeugen
-2. iOS scannt → Cookie wird gesetzt
-3. Zugriff auf `/fhem` funktioniert automatisch solange der Cookie existiert, gültig und nicht abgelaufen ist
-
-oder
 
 1. einfach die Zielseite aufrufen, zb. https://mein.server.de/fhem
 2. Login Seite erscheint -> Zugangsdaten eingeben
@@ -260,13 +257,13 @@ Einzelne Themen können auch gemeinsam ausgewählt werden, beispielsweise:
 php tests/run.php webauthn admin
 ```
 
-Verfügbare Themen: `common`, `users`, `login`, `magic`, `reset`, `admin`,
+Verfügbare Themen: `common`, `users`, `login`, `setup`, `reset`, `admin`,
 `webauthn` und `frigate`.
 
-Die Suite ist thematisch in Dateien für Benutzer, Anmeldung, Magic-Links,
+Die Suite ist thematisch in Dateien für Benutzer, Ersteinrichtung, Anmeldung,
 Passwort-Reset, Administration, WebAuthn und Frigate aufgeteilt. Sie prüft
 unter anderem Passkey-Registrierung und -Anmeldung mit einem simulierten
-Authenticator, Benutzerverwaltung, Anmeldung und Cookies, QR-Login,
+Authenticator, Benutzerverwaltung, Anmeldung und Cookies,
 Passwort-Reset, Einstellungen, Audit und die Frigate-Erweiterung.
 Sie startet einen kurzlebigen PHP-Testserver auf `127.0.0.1`, arbeitet mit
 einer temporären Kopie und künstlichen Benutzern und ersetzt den
@@ -282,14 +279,20 @@ Dienste. Ein Fehlschlag wird mit einem Exit-Code ungleich null gemeldet.
 ## Sicherheit
 
 - HTTPS Pflicht
-- Magic-Link Token einmalig (5-15 Minuten gültig)
+- Die Ersteinrichtung und `/authadmin` sind auf private IPv4-Netze und
+  Loopback beschränkt. Wenn `config/users/` geleert wird, ist die
+  Ersteinrichtung erneut möglich. Das Verzeichnis und seine Backups schützen.
+- Die Prüfung verwendet `REMOTE_ADDR`, niemals ungeprüfte Forwarding-Header.
+  Proxys oder Docker-Portweiterleitungen dürfen externe Clients nicht als
+  vertrauenswürdige private Adresse erscheinen lassen. Zugriff gegebenenfalls
+  zusätzlich am Netzwerkrand beschränken.
 - Passwort-Reset-Anfragen geben nicht preis, ob ein Benutzer existiert; Fehler
   bei der Zustellung stehen im Serverprotokoll bzw. Audit-Log.
 - Nach fünf fehlgeschlagenen Passwort- oder serverseitigen Passkey-Prüfungen wird die vom Webserver
   gemeldete Client-IP für fünf Minuten gesperrt. Auch unbekannte und
   deaktivierte Benutzer zählen dazu. Während der Sperre zeigt das
   Login-Formular beim Absenden die verbleibende Zeit; bestehende Cookies,
-  QR-Anmeldungen und Passwort-Reset-Anfragen sind nicht betroffen.
+  Passwort-Reset-Anfragen sind nicht betroffen.
   Nach Ablauf beginnt eine neue Serie mit fünf Versuchen. Eine erfolgreiche
   vollständige Anmeldung vor der nächsten Sperre setzt den Zähler zurück;
   ein richtiges Passwort allein reicht bei aktivem MFA nicht aus. Ein lokaler

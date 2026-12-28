@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/../common/utils.php';
+require_once __DIR__ . '/../common/access_control.php';
+require_local_access();
 // Logout-Handler
 if (isset($_GET['logout'])) {
 	setcookie('AUTH', '', [

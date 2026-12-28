@@ -5,18 +5,20 @@ require_once __DIR__ . '/../common/utils.php';
 require_once __DIR__ . '/../common/login_attempts.php';
 require_once __DIR__ . '/../common/user_lock.php';
 require_once __DIR__ . '/../common/mfa.php';
+require_once __DIR__ . '/../common/initial_setup.php';
+require_once __DIR__ . '/../common/user_create_form.php';
 $logFile = current_audit_log_path();
 $secret = get_secret_key();
 
-function render_login(string $target, ?string $message = null) {
+function render_login(string $target, ?string $message = null, ?string $setupCsrf = null, string $setupError = '', array $input = []) {
     $msgHtml = $message ? '<div class="msg">'.htmlspecialchars($message, ENT_QUOTES, 'UTF-8').'</div>' : '';
     
     echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         .'<title>Anmeldung</title>'
         .'<link rel="stylesheet" href="style.css">'
-        .'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css"></head>'
-        .'<style>'
-        .'</style></head><body><div class="center"><div class="card">'
+        .'<link rel="stylesheet" href="/auth/user-create.css">'
+        .'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">'
+        .'</head><body><div class="center"><div class="card">'
         .'<h1>Login</h1>'
         .'<form method="post" action="">'
         .'<input type="hidden" name="return" value="'.htmlspecialchars($target, ENT_QUOTES, 'UTF-8').'">'
@@ -27,7 +29,9 @@ function render_login(string $target, ?string $message = null) {
         .'<div class="actions"><button type="submit">Senden</button></div>'
         .'<div class="small-actions"><button type="submit" name="action" value="forgot" class="link-button" formnovalidate>Passwort vergessen?</button></div>'
         .$msgHtml
-        .'</form></div></div></body></html>';
+        .'</form></div></div>';
+    if ($setupCsrf !== null) render_user_create_form(true, $setupCsrf, $target, $setupError, $input);
+    echo '</body></html>';
 }
 
 function deny(string $logFile, string $reason) {
@@ -57,6 +61,57 @@ if (!is_string($target) || !str_starts_with($target, '/') || str_starts_with($ta
     || preg_match('/[\\\\\r\n]/', $target)) {
     http_response_code(400);
     exit('Ungültiges Anmeldeziel.');
+}
+
+try {
+    $setupNeeded = initial_setup_needed();
+    if ($setupNeeded) {
+        require_local_access();
+        if ($secret === '') throw new RuntimeException('Secret key unavailable');
+        mfa_start_session();
+        if (!isset($_SESSION['initial_setup_csrf'])) {
+            $_SESSION['initial_setup_csrf'] = bin2hex(random_bytes(32));
+        }
+        $csrf = $_SESSION['initial_setup_csrf'];
+        header('Cache-Control: no-store');
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'initial_create') {
+            $submitted = $_POST['csrf'] ?? null;
+            if (!is_string($submitted) || !hash_equals($csrf, $submitted)) {
+                http_response_code(403);
+                $error = 'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.';
+            } else {
+                $result = create_initial_admin($_POST);
+                if ($result === 'ok') {
+                    unset($_SESSION['initial_setup_csrf']);
+                    session_write_close();
+                    header('Location: /auth/check.php?return=' . rawurlencode($target), true, 303);
+                    exit;
+                }
+                if ($result === 'setup_complete') {
+                    http_response_code(409);
+                    exit('Die Ersteinrichtung wurde bereits abgeschlossen.');
+                }
+                http_response_code(400);
+                $errors = [
+                    'invalid_username' => 'Der Benutzername ist ungültig.',
+                    'password_mismatch' => 'Die Passwörter stimmen nicht überein.',
+                    'password_weak' => 'Das Passwort ist zu schwach.',
+                ];
+                $error = $errors[$result] ?? 'Der Benutzer konnte nicht angelegt werden.';
+            }
+        }
+        render_login($target, null, $csrf, $error, $_POST);
+        exit;
+    }
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'initial_create') {
+        http_response_code(409);
+        exit('Die Ersteinrichtung wurde bereits abgeschlossen.');
+    }
+} catch (RuntimeException $e) {
+    error_log('SimpleWebAuth: initial setup unavailable: ' . $e->getMessage());
+    http_response_code(503);
+    exit('Anmeldung derzeit nicht möglich.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
