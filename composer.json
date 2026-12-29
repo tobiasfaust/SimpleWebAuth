@@ -1,0 +1,14 @@
+{
+    "name": "tobiasfaust/simplewebauth",
+    "description": "Cookie-based web authentication with password and passkey support",
+    "type": "project",
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "php": "^8.0",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "phpmailer/phpmailer": "^6.9",
+        "lbuchs/webauthn": "^2.2",
+        "twig/twig": "^3.0"
+    }
+}

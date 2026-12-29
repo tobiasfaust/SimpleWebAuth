@@ -1,0 +1,42 @@
+<div id="modalDelete" class="modal" style="display:none;">
+    <div class="modal-content">
+        <h3>Benutzer löschen?</h3>
+        <p id="deleteUserText"></p>
+        <div class="modal-actions">
+            <button id="deleteConfirm" class="danger">Löschen</button>
+            <button id="deleteCancel" class="secondary">Abbrechen</button>
+        </div>
+    </div>
+    <input type="hidden" id="deleteUsername">
+</div>
+<div id="modalToggle" class="modal" style="display:none;">
+    <div class="modal-content">
+        <h3>Benutzerstatus ändern</h3>
+        <p id="toggleUserText"></p>
+        <div class="modal-actions">
+            <button id="toggleConfirm" class="danger">Bestätigen</button>
+            <button id="toggleCancel" class="secondary">Abbrechen</button>
+        </div>
+    </div>
+    <input type="hidden" id="toggleUsername">
+    <input type="hidden" id="toggleEnabled">
+</div>
+<div id="modalInfo" class="modal" style="display:none;">
+    <div class="modal-content">
+        <h3>Benutzerdaten</h3>
+        <div id="infoContent"></div>
+        <div class="modal-actions"><button id="infoClose" class="secondary">Schließen</button></div>
+    </div>
+</div>
+<template id="infoTableTemplate">
+    <table class="kv">
+        <tr><th>Benutzer</th><td data-field="user"></td></tr>
+        <tr><th>Email</th><td data-field="email"></td></tr>
+        <tr><th>Erstellt</th><td data-field="created_at"></td></tr>
+        <tr><th>Letzte Änderung</th><td data-field="updated_at"></td></tr>
+        <tr><th>Letzte Passwort-Änderung</th><td data-field="last_pw_generated_at"></td></tr>
+        <tr><th>Cookie-Ablauf (Sek.)</th><td data-field="cookie_exp_seconds"></td></tr>
+        <tr><th>Status</th><td data-field="enabled"></td></tr>
+        <tr><th>Letzte Loginfreigabe</th><td data-field="last_login_audit"></td></tr>
+    </table>
+</template>

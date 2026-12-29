@@ -132,7 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $mailer->AltBody = 'Dies ist eine Test-E-Mail.';
 
                     $mailer->send();
-                    $message = 'Test-E-Mail wurde versendet an ' . htmlspecialchars($test_to, ENT_QUOTES, 'UTF-8') . '.';
+                    $message = 'Test-E-Mail wurde versendet an ' . $test_to . '.';
                     @file_put_contents($logFile, date('c') . ' SETTINGS_TEST_EMAIL ok to=' . $test_to . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 } catch (Throwable $ex) {
                     $error = 'E-Mail konnte nicht gesendet werden. Bitte prüfen Sie das Serverprotokoll.';
@@ -144,106 +144,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-?>
-<!DOCTYPE html>
-<html lang="de">
-<head>
-    <meta charset="UTF-8">
-    <title>Einstellungen</title>
-    <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
-</head>
-<body>
-<div class="container">
-    <?php render_admin_welcome('index.php?logout=1'); ?>
-    <h1>Einstellungen</h1>
-
-    <?php if ($message): ?><div class="flash ok"><?= htmlspecialchars($message, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
-    <?php if ($error): ?><div class="flash err"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
-
-    <form method="post">
-        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
-        <input type="hidden" name="action" value="save_email">
-        <section class="settings-section">
-            <h2>E-Mail</h2>
-            <div class="form-row">
-                <label for="smtp_host">SMTP Host</label>
-                <input id="smtp_host" name="smtp_host" value="<?= htmlspecialchars((string)$email['smtp_host'], ENT_QUOTES, 'UTF-8') ?>" placeholder="smtp.example.com">
-            </div>
-            <div class="form-row">
-                <label for="smtp_port">Port</label>
-                <input id="smtp_port" name="smtp_port" type="number" min="1" max="65535" value="<?= (int)$email['smtp_port'] ?>">
-            </div>
-            <div class="form-row">
-                <label for="smtp_secure">Verschlüsselung</label>
-                <select id="smtp_secure" name="smtp_secure">
-                    <?php $sec=$email['smtp_secure']; ?>
-                    <option value="tls" <?= $sec==='tls'?'selected':'' ?>>TLS</option>
-                    <option value="ssl" <?= $sec==='ssl'?'selected':'' ?>>SSL</option>
-                    <option value="none" <?= $sec==='none'?'selected':'' ?>>Keine</option>
-                </select>
-            </div>
-            <div class="form-row">
-                <label for="smtp_username">Benutzername</label>
-                <input id="smtp_username" name="smtp_username" value="<?= htmlspecialchars((string)$email['smtp_username'], ENT_QUOTES, 'UTF-8') ?>">
-            </div>
-            <div class="form-row">
-                <label for="smtp_password">Passwort</label>
-                <input id="smtp_password" name="smtp_password" type="password" value="<?= htmlspecialchars((string)$email['smtp_password'], ENT_QUOTES, 'UTF-8') ?>" autocomplete="new-password">
-            </div>
-            <div class="form-row">
-                <label for="from_address">Absender-Adresse</label>
-                <input id="from_address" name="from_address" type="email" value="<?= htmlspecialchars((string)$email['from_address'], ENT_QUOTES, 'UTF-8') ?>" placeholder="noreply@example.com">
-            </div>
-            <div class="form-row">
-                <label for="from_name">Absender-Name</label>
-                <input id="from_name" name="from_name" value="<?= htmlspecialchars((string)$email['from_name'], ENT_QUOTES, 'UTF-8') ?>" placeholder="SimpleWebAuth">
-            </div>
-            <div class="note">Hinweis: PHPMailer benötigt derzeit ein Klartext-Passwort für die SMTP-Authentifizierung. Ein Passwort-Hash kann nicht verwendet werden.</div>
-            <div class="form-actions">
-                <button type="submit">Speichern</button>
-                <a href="index.php" class="button-link" style="margin-left:8px;">Abbrechen</a>
-            </div>
-        </section>
-    </form>
-
-    <form method="post">
-        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
-        <input type="hidden" name="action" value="save_global">
-        <section class="settings-section">
-            <h2>Globale Einstellungen</h2>
-            <div class="form-row">
-                <label for="autoload_path">Composer Autoload Pfad</label>
-                <?php $global = $settings['global'] ?? []; $ap = (string)($global['autoload_path'] ?? ''); ?>
-                <input id="autoload_path" name="autoload_path" value="<?= htmlspecialchars($ap, ENT_QUOTES, 'UTF-8') ?>" placeholder="/var/www/vendor/autoload.php">
-            </div>
-            <div class="note">Pfad zur Datei vendor/autoload.php, wird für PHPMailer und andere Bibliotheken verwendet.</div>
-            <div class="form-actions">
-                <button type="submit">Speichern</button>
-            </div>
-        </section>
-    </form>
-
-    <!-- Separate form for test email to avoid overwriting settings unintentionally -->
-    <form method="post">
-        <input type="hidden" name="csrf" value="<?= htmlspecialchars($settingsCsrf, ENT_QUOTES, 'UTF-8') ?>">
-        <input type="hidden" name="action" value="test_email">
-        <section class="settings-section">
-            <h2>E-Mail – Test senden</h2>
-            <div class="form-row">
-                <label for="test_to">Empfänger</label>
-                <input id="test_to" name="test_to" type="email" placeholder="you@example.com" required>
-            </div>
-            <div class="note">Verwendet die aktuell gespeicherten SMTP-Einstellungen.</div>
-            <div class="form-actions">
-                <button type="submit">Test-E-Mail senden</button>
-            </div>
-        </section>
-    </form>
-
-    <!-- Weitere Kategorien können später als weitere .settings-section ergänzt werden. -->
-
-    <p><a href="index.php">← Zurück zum Dashboard</a></p>
-</div>
-</body>
-</html>
+// Normalize values for display without changing stored settings.
+$displayEmail = [];
+foreach (array_keys($emailDefaults) as $key) {
+    $displayEmail[$key] = $key === 'smtp_port' ? (int)$email[$key] : (string)$email[$key];
+}
+$autoloadPath = (string)($settings['global']['autoload_path'] ?? '');
+require_once __DIR__ . '/../common/templates.php';
+render_template('admin/settings.html.twig', [
+    'loggedUser' => $loggedUser, 'settingsCsrf' => $settingsCsrf,
+    'email' => $displayEmail, 'autoloadPath' => $autoloadPath,
+    'message' => $message, 'error' => $error,
+]);

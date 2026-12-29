@@ -15,22 +15,6 @@ if (isset($_GET['logout'])) {
 	exit;
 }
 require_once __DIR__ . '/../common/admin_auth.php';
-require_admin();
-?>
-<!DOCTYPE html>
-<html>
-<head><meta charset="UTF-8"><title>Admin Dashboard</title>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css"></head>
-<body>
-<div class="container">
-<?php render_admin_welcome('index.php?logout=1'); ?>
-<h1>Admin Dashboard</h1>
-<nav>
-<a href="users.php">Userverwaltung</a>
-<a href="audit.php">Audit-Log</a>
-<a href="settings.php">Einstellungen</a>
-</nav>
-</div>
-</body>
-</html>
+$loggedUser = require_admin();
+require_once __DIR__ . '/../common/templates.php';
+render_template('admin/index.html.twig', ['loggedUser' => $loggedUser]);

@@ -16,7 +16,7 @@ RUN apt-get update \
 COPY apache.conf /etc/apache2/sites-available/swa.conf
 ADD https://github.com/tobiasfaust/SimpleWebAuth.git /opt/SimpleWebAuth/
 
-RUN COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/opt/SimpleWebAuth require 'phpmailer/phpmailer:^6.9' 'lbuchs/webauthn:^2.2' --no-interaction --prefer-dist --no-scripts --no-plugins \
+RUN COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/opt/SimpleWebAuth install --no-dev --no-interaction --prefer-dist --no-scripts --no-plugins \
  && mkdir -p /opt/SimpleWebAuth/config/users /opt/SimpleWebAuth/audit /opt/SimpleWebAuth/tokens \
     /var/run/apache2 /var/lock/apache2 \
  && umask 077 \

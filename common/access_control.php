@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/templates.php';
 function local_access_allowed(string $ip): bool {
     if (filter_var($ip, FILTER_VALIDATE_IP) === false) return false;
     $packed = inet_pton($ip);
@@ -19,11 +20,7 @@ function access_forbidden(): void {
     http_response_code(403);
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store');
-    echo '<!doctype html><html lang="de"><head><meta charset="utf-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>Zugriff verboten</title></head><body>'
-        . '<main><h1>Zugriff verboten</h1><p>Der Zugriff ist nicht gestattet.</p></main>'
-        . '</body></html>';
+    render_template('public/forbidden.html.twig');
     exit;
 }
 

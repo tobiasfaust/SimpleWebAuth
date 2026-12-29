@@ -6,32 +6,17 @@ require_once __DIR__ . '/../common/login_attempts.php';
 require_once __DIR__ . '/../common/user_lock.php';
 require_once __DIR__ . '/../common/mfa.php';
 require_once __DIR__ . '/../common/initial_setup.php';
-require_once __DIR__ . '/../common/user_create_form.php';
+require_once __DIR__ . '/../common/templates.php';
 $logFile = current_audit_log_path();
 $secret = get_secret_key();
 
 function render_login(string $target, ?string $message = null, ?string $setupCsrf = null, string $setupError = '', array $input = []) {
-    $msgHtml = $message ? '<div class="msg">'.htmlspecialchars($message, ENT_QUOTES, 'UTF-8').'</div>' : '';
-    
-    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        .'<title>Anmeldung</title>'
-        .'<link rel="stylesheet" href="style.css">'
-        .'<link rel="stylesheet" href="/auth/user-create.css">'
-        .'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">'
-        .'</head><body><div class="center"><div class="card">'
-        .'<h1>Login</h1>'
-        .'<form method="post" action="">'
-        .'<input type="hidden" name="return" value="'.htmlspecialchars($target, ENT_QUOTES, 'UTF-8').'">'
-        .'<label for="username">Benutzername</label>'
-        .'<input id="username" name="username" type="text" autocomplete="username" required>'
-        .'<label for="password">Passwort</label>'
-        .'<input id="password" name="password" type="password" autocomplete="current-password" required>'
-        .'<div class="actions"><button type="submit">Senden</button></div>'
-        .'<div class="small-actions"><button type="submit" name="action" value="forgot" class="link-button" formnovalidate>Passwort vergessen?</button></div>'
-        .$msgHtml
-        .'</form></div></div>';
-    if ($setupCsrf !== null) render_user_create_form(true, $setupCsrf, $target, $setupError, $input);
-    echo '</body></html>';
+    render_template('public/login.html.twig', [
+        'target' => $target, 'message' => $message, 'setupCsrf' => $setupCsrf,
+        'setupError' => $setupError,
+        'setupUsername' => is_string($input['username'] ?? null) ? $input['username'] : '',
+        'setupEmail' => is_string($input['email'] ?? null) ? $input['email'] : '',
+    ]);
 }
 
 function deny(string $logFile, string $reason) {
@@ -47,13 +32,7 @@ function render_lockout(string $target, int $remaining): void {
 }
 
 function render_passkey_login(): void {
-    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>Passkey-Anmeldung</title><link rel="stylesheet" href="style.css"></head>'
-        . '<body><div class="center"><div class="card"><h1>Passkey bestätigen</h1>'
-        . '<p>Bestätigen Sie Ihre Anmeldung mit Ihrem Passkey.</p>'
-        . '<button type="button" id="passkey">Mit Passkey anmelden</button>'
-        . '<p id="message" role="status"></p><p><a href="/auth/check.php">Zurück zur Anmeldung</a></p>'
-        . '</div></div><script src="/auth/webauthn.js"></script><script src="/auth/mfa.js"></script></body></html>';
+    render_template('public/passkey_login.html.twig');
 }
 
 $target = isset($_GET['return']) ? $_GET['return'] : ($_POST['return'] ?? '/fhem/');
@@ -180,17 +159,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    "Der Link ist 15 Minuten gültig.\n\n".
                    "Klicken Sie hier, um Ihr Passwort zurückzusetzen:\n" . $resetLink . "\n\n".
                    "Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.";
-            $htmlBody = '<!doctype html><html lang="de"><head><meta charset="utf-8">'
-                  . '</head><body style="font-family:Arial,Segoe UI,Helvetica,Arial,sans-serif;line-height:1.5;color:#222">'
-                  . '<h2 style="margin:0 0 12px;color:#0a246a">Passwort zurücksetzen</h2>'
-                  . '<p>Sie erhalten diese E-Mail, weil die Funktion <strong>„Passwort vergessen“</strong> auf SimpleWebAuth verwendet wurde.</p>'
-                  . '<p>Der Link ist <strong>15 Minuten</strong> gültig.</p>'
-                  . '<p style="margin:16px 0"><a href="' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '" style="display:inline-block;padding:10px 14px;background:#1f3b73;color:#fff;text-decoration:none;border-radius:6px">Passwort jetzt zurücksetzen</a></p>'
-                  . '<p>Alternativ können Sie diesen Link kopieren und in Ihren Browser einfügen:<br>'
-                  . '<span style="font-size:13px;color:#555">' . htmlspecialchars($resetLink, ENT_QUOTES, 'UTF-8') . '</span></p>'
-                  . '<hr style="border:none;border-top:1px solid #e5e5e5;margin:16px 0">'
-                  . '<p style="font-size:13px;color:#666">Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.</p>'
-                  . '</body></html>';
+            $htmlBody = template_html('email/password_reset.html.twig', ['resetLink' => $resetLink]);
 
             require_composer_autoload();
             if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
@@ -339,4 +308,3 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Wird diese Seite aufgerufen, gilt der Cookie als ungültig/fehlend und wir zeigen die Login-Seite.
 render_login($target);
 exit;
-?>

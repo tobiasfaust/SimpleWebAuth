@@ -1,0 +1,21 @@
+{% extends 'layouts/public.html.twig' %}
+{% block title %}Anmeldung{% endblock %}
+{% block extra_styles %}<link rel="stylesheet" href="/auth/user-create.css">{% endblock %}
+{% block content %}
+<h1>Login</h1>
+<form method="post" action="">
+    <input type="hidden" name="return" value="{{ target }}">
+    <label for="username">Benutzername</label>
+    <input id="username" name="username" type="text" autocomplete="username" required>
+    <label for="password">Passwort</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <div class="actions"><button type="submit">Senden</button></div>
+    <div class="small-actions"><button type="submit" name="action" value="forgot" class="link-button" formnovalidate>Passwort vergessen?</button></div>
+    {% include 'components/message.html.twig' with {message: message} only %}
+</form>
+{% endblock %}
+{% block modals %}
+{% if setupCsrf is not null %}
+    {% include 'components/user_create.html.twig' with {initial: true, csrf: setupCsrf, target: target, error: setupError, username: setupUsername, email: setupEmail} only %}
+{% endif %}
+{% endblock %}

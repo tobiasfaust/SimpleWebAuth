@@ -1,0 +1,49 @@
+<tr data-user="{{ user.id }}" data-enabled="{{ user.enabled }}">
+    <td>{{ user.id }}</td>
+    <td>
+        <span class="pw-view" data-role="pw-view">**********
+            <span class="pw-icon" aria-hidden="true" title="Passwort ändern Hinweis">✎</span>
+        </span>
+        <div class="pw-edit" data-role="pw-edit" style="display:none;">
+            <div class="input-group"><input type="password" class="pw1" placeholder="Neues Passwort"></div>
+            <div class="input-group"><input type="password" class="pw2" placeholder="Passwort wiederholen"></div>
+            <div class="hint pw-hint">Mindestens 3 Gruppen: Großbuchstaben, Kleinbuchstaben, Zahlen, Sonderzeichen.</div>
+            <div class="modal-actions">
+                <button type="button" class="pw-save">Speichern</button>
+                <button type="button" class="pw-cancel secondary">Abbrechen</button>
+            </div>
+        </div>
+    </td>
+    <td>
+        <span class="email-view" data-role="email-view">{{ user.email }}</span>
+        <input class="email-edit" data-role="email-edit" type="email" value="{{ user.email }}" style="display:none;">
+    </td>
+    <td>
+        <span class="expiry-view" data-role="expiry-view">{{ user.expiry }}</span>
+        <input class="expiry-edit" data-role="expiry-edit" type="number" min="60" max="31536000" step="60" value="{{ user.expiry }}" style="display:none;">
+    </td>
+    <td>
+        <select class="frigate-role" aria-label="Frigate-Rolle">
+            <option value="viewer"{% if user.roleViewer %} selected{% endif %}>Viewer</option>
+            <option value="admin"{% if user.roleAdmin %} selected{% endif %}>Admin</option>
+        </select>
+    </td>
+    <td>
+        <input type="checkbox" class="swa-admin" aria-label="SWA-Administrator"{% if user.admin %} checked{% endif %}{% if user.self %} disabled{% endif %}>
+    </td>
+    <td class="passkey-mfa">
+        <a href="passkeys.php?username={{ user.urlId }}">Passkeys ({{ user.passkeyCount }})</a>
+        <label><input type="checkbox" class="mfa-enabled" aria-label="MFA aktivieren"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> MFA</label>
+        {% if user.mfaError %}<span class="hint">MFA-Daten fehlerhaft.</span>{% endif %}
+    </td>
+    <td>
+        {% if not user.targetsValid %}<span class="hint">Fehlerhafte Freigaben bitte ersetzen.</span>{% endif %}
+        <textarea class="allowed-targets" rows="3" aria-label="Zugelassene Apps">{{ user.targets }}</textarea>
+        <button type="button" class="save-targets">Speichern</button>
+    </td>
+    <td>
+        <button class="btn-toggle"{% if user.self %} disabled title="Der eigene Benutzer kann nicht deaktiviert werden."{% endif %}>{% if user.enabled %}Deaktivieren{% else %}Aktivieren{% endif %}</button>
+        <button class="btn-info">Info</button>
+        <button class="btn-delete danger"{% if user.self %} disabled title="Der eigene Benutzer kann nicht gelöscht werden."{% endif %}>Löschen</button>
+    </td>
+</tr>

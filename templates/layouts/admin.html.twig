@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+{% block styles %}
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+{% endblock %}
+{% block body %}
+<div class="container">
+    {% include 'components/admin_welcome.html.twig' with {user: loggedUser|default(null), logoutHref: 'index.php?logout=1'} only %}
+    {% block content %}{% endblock %}
+</div>
+{% block modals %}{% endblock %}
+{% endblock %}

@@ -122,23 +122,10 @@ function get_logged_user(): ?string {
 }
 
 /**
- * Render the admin welcome header with a standardized logout icon.
- */
-function render_admin_welcome(string $logoutHref = 'index.php?logout=1'): void {
-    $user = get_logged_user();
-    if (!$user) return;
-    echo '<div class="welcome">'
-    .'<a href="' . htmlspecialchars($logoutHref, ENT_QUOTES, 'UTF-8') . '" class="logout-link" title="Logout">'
-    .'<i class="fa-solid fa-arrow-right-from-bracket logout-icon" aria-hidden="true"></i>'
-    .'</a>'
-        .'  | Willkommen ' . htmlspecialchars($user, ENT_QUOTES, 'UTF-8')
-        .'</div>';
-}
-/**
  * Try to load Composer's autoload from common locations.
  * Returns true if an autoload file was included.
  */
-function require_composer_autoload(): bool {
+function require_composer_autoload(?string $requiredClass = null): bool {
     // Read autoload path from settings
     $settings = read_json_assoc(SETTINGS_PATH);
     $autoloadPath = '';
@@ -147,12 +134,15 @@ function require_composer_autoload(): bool {
     }
     if ($autoloadPath !== '' && is_file($autoloadPath)) {
         require_once $autoloadPath;
-        return true;
+        if ($requiredClass === null || class_exists($requiredClass)) return true;
     }
     // Fallbacks: typical locations relative to project
     $candidates = ['/var/www/vendor/autoload.php', ROOT_DIR . '/../vendor/autoload.php', ROOT_DIR . '/vendor/autoload.php'];
     foreach ($candidates as $cand) {
-        if (is_file($cand)) { require_once $cand; return true; }
+        if (is_file($cand)) {
+            require_once $cand;
+            if ($requiredClass === null || class_exists($requiredClass)) return true;
+        }
     }
     return false;
 }

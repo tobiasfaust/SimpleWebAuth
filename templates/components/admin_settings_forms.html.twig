@@ -1,0 +1,67 @@
+<form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="save_email">
+    <section class="settings-section">
+        <h2>E-Mail</h2>
+        <div class="form-row">
+            <label for="smtp_host">SMTP Host</label>
+            <input id="smtp_host" name="smtp_host" value="{{ email.smtp_host }}" placeholder="smtp.example.com">
+        </div>
+        <div class="form-row">
+            <label for="smtp_port">Port</label>
+            <input id="smtp_port" name="smtp_port" type="number" min="1" max="65535" value="{{ email.smtp_port }}">
+        </div>
+        <div class="form-row">
+            <label for="smtp_secure">Verschlüsselung</label>
+            <select id="smtp_secure" name="smtp_secure">
+                <option value="tls"{% if email.smtp_secure == 'tls' %} selected{% endif %}>TLS</option>
+                <option value="ssl"{% if email.smtp_secure == 'ssl' %} selected{% endif %}>SSL</option>
+                <option value="none"{% if email.smtp_secure == 'none' %} selected{% endif %}>Keine</option>
+            </select>
+        </div>
+        <div class="form-row">
+            <label for="smtp_username">Benutzername</label>
+            <input id="smtp_username" name="smtp_username" value="{{ email.smtp_username }}">
+        </div>
+        <div class="form-row">
+            <label for="smtp_password">Passwort</label>
+            <input id="smtp_password" name="smtp_password" type="password" value="{{ email.smtp_password }}" autocomplete="new-password">
+        </div>
+        <div class="form-row">
+            <label for="from_address">Absender-Adresse</label>
+            <input id="from_address" name="from_address" type="email" value="{{ email.from_address }}" placeholder="noreply@example.com">
+        </div>
+        <div class="form-row">
+            <label for="from_name">Absender-Name</label>
+            <input id="from_name" name="from_name" value="{{ email.from_name }}" placeholder="SimpleWebAuth">
+        </div>
+        <div class="note">Hinweis: PHPMailer benötigt derzeit ein Klartext-Passwort für die SMTP-Authentifizierung. Ein Passwort-Hash kann nicht verwendet werden.</div>
+        <div class="form-actions"><button type="submit">Speichern</button> <a href="index.php" class="button-link" style="margin-left:8px;">Abbrechen</a></div>
+    </section>
+</form>
+<form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="save_global">
+    <section class="settings-section">
+        <h2>Globale Einstellungen</h2>
+        <div class="form-row">
+            <label for="autoload_path">Composer Autoload Pfad</label>
+            <input id="autoload_path" name="autoload_path" value="{{ autoloadPath }}" placeholder="/var/www/vendor/autoload.php">
+        </div>
+        <div class="note">Pfad zur Datei vendor/autoload.php, wird für PHPMailer und andere Bibliotheken verwendet.</div>
+        <div class="form-actions"><button type="submit">Speichern</button></div>
+    </section>
+</form>
+<form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="test_email">
+    <section class="settings-section">
+        <h2>E-Mail – Test senden</h2>
+        <div class="form-row">
+            <label for="test_to">Empfänger</label>
+            <input id="test_to" name="test_to" type="email" placeholder="you@example.com" required>
+        </div>
+        <div class="note">Verwendet die aktuell gespeicherten SMTP-Einstellungen.</div>
+        <div class="form-actions"><button type="submit">Test-E-Mail senden</button></div>
+    </section>
+</form>

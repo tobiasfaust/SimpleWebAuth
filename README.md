@@ -30,21 +30,23 @@ chmod 600 /var/www/SimpleWebAuth/config/secret.key
 apt-get update
 apt-get install -y --no-install-recommends git openssl ca-certificates composer zip unzip php-mbstring
 ```
-5. PHPMailer und WebAuthn-Bibliothek installieren:
+5. Composer-Abhängigkeiten (Twig, PHPMailer und WebAuthn) installieren:
 
 SWA benötigt PHP 8 oder neuer mit den Erweiterungen `mbstring` und
 `openssl`. Composer installiert die Abhängigkeiten im SWA-Projektverzeichnis:
 
 ```
-COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/var/www/SimpleWebAuth require 'phpmailer/phpmailer:^6.9' 'lbuchs/webauthn:^2.2' --no-interaction --prefer-dist --no-scripts --no-plugins
+COMPOSER_ALLOW_SUPERUSER=1 composer --working-dir=/var/www/SimpleWebAuth install --no-dev --no-interaction --prefer-dist --no-scripts --no-plugins
 ```
 
 Im Docker-Beispiel werden die Abhängigkeiten beim Image-Build installiert.
-Die dabei erzeugten Composer-Dateien und `vendor/` gehören nicht zum Git-Repository.
+Die Abhängigkeiten sind in `composer.json` definiert. Die beim Installieren
+erzeugte `composer.lock` und `vendor/` gehören nicht zum Git-Repository.
 Ohne eingecheckte Lockdatei können spätere Builds neuere kompatible Versionen
 verwenden. Ein vorhandener separater PHPMailer-Autoload-Pfad kann
 weiterverwendet werden. Der in den globalen Einstellungen gesetzte
-`autoload_path` wird für PHPMailer und WebAuthn berücksichtigt.
+`autoload_path` wird für PHPMailer, WebAuthn und Twig berücksichtigt.
+Für Twig werden bei Bedarf auch die üblichen lokalen `vendor/`-Pfade geprüft.
 
 6. Erste Anmeldung öffnen und den initialen Administrator im angezeigten
 Formular anlegen. Die Ersteinrichtung ist nur bei leerem `config/users/`
@@ -52,8 +54,10 @@ und ausschließlich von `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
 `127.0.0.1` oder `::1` aus möglich. PHP-Sessions und das `audit/`-Verzeichnis
 müssen für den Webserver beschreibbar sein. Danach mit dem selbst gewählten
 Passwort anmelden. Mail und Passkeys benötigen Composer; die Erstanlage,
-Passwortanmeldung und Einstellungen funktionieren auch ohne gültigen
-Composer-Pfad. Diesen gegebenenfalls unter Einstellungen korrigieren.
+Passwortanmeldung und Einstellungen benötigen für die Darstellung Twig.
+Ein ungültiger konfigurierter Composer-Pfad verhindert die Darstellung nicht,
+sofern Twig über einen lokalen `vendor/`-Pfad verfügbar ist. Fehlende
+Abhängigkeiten müssen vor dem ersten Aufruf installiert werden.
 
 Bei einer bestehenden
 Installation muss vor der Aktualisierung mindestens ein ausdrücklich
@@ -266,6 +270,29 @@ Alte RewriteMap-Prozesse prüfen Zielfreigaben bis dahin nicht. Fehlende
 Freigaben sperren auch bestehende Benutzer; zuerst dem Administrator über
 `/authadmin` die gewünschten Ziele zuweisen.
 
+## Backend und Twig-Frontend
+
+Die PHP-Einstiegspunkte in `public/` und `admin/` verarbeiten Anfragen,
+prüfen Berechtigungen und bereiten Daten vor. HTML liegt ausschließlich in
+`templates/`, auch die Passwort-Reset-Mail und die Seite für verweigerten
+Zugriff. `common/templates.php` lädt Twig und rendert explizit übergebene
+Daten; Templates greifen nicht auf PHP-Funktionen, Cookies oder Dateien zu.
+
+- `templates/base.html.twig`: gemeinsames HTML-Grundgerüst.
+- `templates/layouts/`: Layouts für öffentliche Seiten und Administration.
+- `templates/components/`: wiederverwendbare Formulare, Meldungen und
+  Verwaltungsbausteine.
+- `templates/public/`, `templates/admin/`, `templates/email/`: Seiten und Mail.
+
+Twig verwendet automatisches HTML-Escaping und strikte Variablenprüfung.
+Daten werden unescaped vom Backend übergeben; kein `raw` für Benutzerdaten.
+Browserlogik liegt in separaten JavaScript-Dateien. Dynamische Werte erhält
+sie über HTML-`data`-Attribute, nicht über PHP-generierte Inline-Skripte.
+Die bisherigen URLs, Formularfelder, CSRF-Prüfungen und JSON-APIs bleiben
+unverändert. `templates/` und `vendor/` müssen außerhalb der öffentlichen
+Apache-Verzeichnisse bleiben. Der Template-Cache ist deaktiviert, sodass
+Änderungen in der Entwicklungsinstanz direkt sichtbar sind.
+
 ## Tests
 
 Die Testsuite benötigt PHP 8 oder neuer mit `openssl`, `mbstring`, aktiviertem
@@ -296,7 +323,10 @@ php tests/run.php webauthn admin
 ```
 
 Verfügbare Themen: `common`, `users`, `login`, `setup`, `reset`, `admin`,
-`webauthn`, `frigate` und `targets`.
+`webauthn`, `frigate`, `targets` und `templates`.
+
+Die `templates`-Suite prüft Twig-Kompilierung, Escaping, die Trennung von
+PHP und HTML sowie die ausgelagerten Browser-Skripte.
 
 Die Suite ist thematisch in Dateien für Benutzer, Ersteinrichtung, Anmeldung,
 Passwort-Reset, Administration, WebAuthn und Frigate aufgeteilt. Sie prüft

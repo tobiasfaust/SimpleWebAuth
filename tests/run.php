@@ -11,6 +11,7 @@ $suites = [
     'webauthn' => 'webauthn_cases.php',
     'frigate' => 'frigate_cases.php',
     'targets' => 'target_cases.php',
+    'templates' => 'template_cases.php',
 ];
 $requested = array_slice($argv, 1);
 foreach ($requested as $name) {
@@ -29,10 +30,21 @@ try {
         if (!mkdir($fixture . '/' . $directory, 0700)) throw new RuntimeException('Cannot create fixture directory');
     }
     foreach (['admin', 'public', 'common'] as $directory) {
-        foreach (glob(__DIR__ . '/../' . $directory . '/*.php') as $source) {
+        foreach (glob(__DIR__ . '/../' . $directory . '/*.{php,js}', GLOB_BRACE) as $source) {
             if (!copy($source, $fixture . '/' . $directory . '/' . basename($source))) {
                 throw new RuntimeException('Cannot copy test source');
             }
+        }
+        $templates = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator(__DIR__ . '/../templates', FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($templates as $source) {
+            $relative = substr($source->getPathname(), strlen(__DIR__ . '/../'));
+            $destination = $fixture . '/' . $relative;
+            if (!is_dir(dirname($destination)) && !mkdir(dirname($destination), 0700, true)) {
+                throw new RuntimeException('Cannot create template fixture directory');
+            }
+            if (!copy($source->getPathname(), $destination)) throw new RuntimeException('Cannot copy test template');
         }
     }
     if (!copy(__DIR__ . '/../validate_auth.php', $fixture . '/validate_auth.php')

@@ -4,38 +4,17 @@ $tz = getenv('TZ') ?: 'Europe/Berlin';
 require_once __DIR__ . '/../common/utils.php';
 require_once __DIR__ . '/../common/user_lock.php';
 require_once __DIR__ . '/../common/mfa.php';
+require_once __DIR__ . '/../common/templates.php';
 $logFile = current_audit_log_path();
 
 // password_complexity_ok is provided by common/utils.php
 
 function render_form(string $token, ?string $message = null) {
-    $msgHtml = $message ? '<div class="msg">'.htmlspecialchars($message, ENT_QUOTES, 'UTF-8').'</div>' : '';
-    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        .'<title>Passwort zurücksetzen</title>'
-        .'<link rel="stylesheet" href="style.css">'
-        .'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css"></head>'
-        .'<body><div class="center"><div class="card">'
-        .'<h1>Passwort zurücksetzen</h1>'
-        .'<form method="post" action="">'
-        .'<input type="hidden" name="token" value="'.htmlspecialchars($token, ENT_QUOTES, 'UTF-8').'">'
-        .'<label for="password">Neues Passwort</label>'
-        .'<input id="password" name="password" type="password" autocomplete="new-password" required>'
-        .'<label for="password2">Neues Passwort (Wiederholung)</label>'
-        .'<input id="password2" name="password2" type="password" autocomplete="new-password" required>'
-        .'<div class="actions"><button type="submit">Speichern</button></div>'
-        .$msgHtml
-        .'</form></div></div></body></html>';
+    render_template('public/password_reset.html.twig', ['token' => $token, 'message' => $message]);
 }
 
 function render_message(string $text) {
-    echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        .'<title>Passwort zurücksetzen</title>'
-        .'<link rel="stylesheet" href="style.css">'
-        .'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css"></head>'
-        .'<body><div class="center"><div class="card">'
-        .'<h1>Passwort zurücksetzen</h1>'
-        .'<p style="text-align:center">'.htmlspecialchars($text, ENT_QUOTES, 'UTF-8').'</p>'
-        .'</div></div></body></html>';
+    render_template('public/password_reset.html.twig', ['token' => null, 'message' => $text]);
 }
 
 $token = trim($_GET['token'] ?? ($_POST['token'] ?? ''));

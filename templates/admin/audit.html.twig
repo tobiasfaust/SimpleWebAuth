@@ -1,0 +1,24 @@
+{% extends 'layouts/admin.html.twig' %}
+{% block title %}Audit Log{% endblock %}
+{% block content %}
+<h1>Audit Log</h1>
+{% if days is empty %}
+    <p>Keine Audit-Einträge vorhanden.</p>
+{% else %}
+    <div class="audit-layout">
+        <aside class="audit-sidebar">
+            <h4>Tage</h4>
+            <ul>
+                {% for day in days %}
+                    <li><a href="audit.php?day={{ day }}"{% if day == selectedDay %} class="active"{% endif %}>{{ day }}</a></li>
+                {% endfor %}
+            </ul>
+        </aside>
+        <div class="audit-content">
+            <h3>{{ selectedDay }}</h3>
+            <pre class="audit">{{ selectedContent }}</pre>
+        </div>
+    </div>
+{% endif %}
+<p><a href="index.php">← Zurück zum Dashboard</a></p>
+{% endblock %}

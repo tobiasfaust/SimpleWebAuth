@@ -1,0 +1,9 @@
+{% extends 'layouts/admin.html.twig' %}
+{% block title %}Einstellungen{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+{% if message %}<div class="flash ok">{{ message }}</div>{% endif %}
+{% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+{% include 'components/admin_settings_forms.html.twig' with {csrf: settingsCsrf, email: email, autoloadPath: autoloadPath} only %}
+<p><a href="index.php">← Zurück zum Dashboard</a></p>
+{% endblock %}

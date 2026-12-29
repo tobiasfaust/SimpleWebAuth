@@ -1,0 +1,13 @@
+{% extends 'layouts/public.html.twig' %}
+{% block title %}Passkey-Anmeldung{% endblock %}
+{% block content %}
+<h1>Passkey bestätigen</h1>
+<p>Bestätigen Sie Ihre Anmeldung mit Ihrem Passkey.</p>
+<button type="button" id="passkey">Mit Passkey anmelden</button>
+<p id="message" role="status"></p>
+<p><a href="/auth/check.php">Zurück zur Anmeldung</a></p>
+{% endblock %}
+{% block scripts %}
+<script src="/auth/webauthn.js"></script>
+<script src="/auth/mfa.js"></script>
+{% endblock %}

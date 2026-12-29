@@ -1,0 +1,43 @@
+const {username, csrf} = document.getElementById('passkey-config').dataset;
+async function post(action, fields = {}) {
+    const form = new FormData();
+    Object.entries({action, username, csrf, ...fields}).forEach(([key, value]) => form.append(key, value));
+    const response = await fetch(location.pathname, {method: 'POST', body: form, credentials: 'same-origin'});
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error('operation_failed');
+    return result;
+}
+document.getElementById('register').addEventListener('click', async () => {
+    const message = document.getElementById('message');
+    try {
+        const {options} = await post('start', {name: document.getElementById('new-passkey-name').value});
+        const response = await swaWebAuthn.create(options);
+        await post('finish', {response: JSON.stringify(response)});
+        location.reload();
+    } catch (error) {
+        if (error.name === 'NotAllowedError') {
+            message.textContent = 'Registrierung nicht abgeschlossen. Bitte erneut versuchen.'
+                + (error.message ? ' Browsermeldung: ' + error.message : '');
+        } else {
+            message.textContent = 'Passkey konnte nicht hinzugefügt werden.';
+        }
+    }
+});
+document.querySelectorAll('.rename-passkey').forEach(form => form.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+        await post('rename', {id: form.dataset.id, name: form.querySelector('input').value});
+        location.reload();
+    } catch (error) {
+        document.getElementById('message').textContent = 'Der Passkey-Name konnte nicht gespeichert werden.';
+    }
+}));
+document.querySelectorAll('.remove').forEach(button => button.addEventListener('click', async () => {
+    if (!confirm('Diesen Passkey entfernen?')) return;
+    try {
+        await post('remove', {id: button.dataset.id});
+        location.reload();
+    } catch (error) {
+        document.getElementById('message').textContent = 'Passkey konnte nicht entfernt werden. Bei aktivem MFA muss mindestens ein Passkey erhalten bleiben.';
+    }
+}));

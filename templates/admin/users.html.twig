@@ -1,0 +1,37 @@
+{% extends 'layouts/admin.html.twig' %}
+{% block title %}Userverwaltung{% endblock %}
+{% block content %}
+<div id="users-config" data-frigate-role-csrf="{{ roleCsrf }}" data-mfa-csrf="{{ mfaCsrf }}" data-admin-csrf="{{ adminCsrf }}" data-users-csrf="{{ usersCsrf }}" data-current-admin="{{ loggedUser }}">
+    <h1>Userverwaltung</h1>
+    <div class="actions-bar"><button id="btnCreate">+ Benutzer anlegen</button></div>
+    <div id="toast" class="toast" style="display:none;"></div>
+    <p class="hint">Zugelassene Ziele: ein Apache-ServerName mit Pfad pro Zeile, z. B. example.com/fhem.
+        Eine Domain mit / erlaubt alle Pfade dieser Domain.</p>
+    <table>
+        <tr>
+            <th>Benutzername</th>
+            <th>Passwort</th>
+            <th>Email</th>
+            <th>Cookie-Ablauf (Sek.)</th>
+            <th>Frigate-Rolle</th>
+            <th>SWA-Admin</th>
+            <th>Passkeys / MFA</th>
+            <th>Zugelassene Apps</th>
+            <th>Aktionen</th>
+        </tr>
+        {% for user in users %}
+            {% include 'components/admin_user_row.html.twig' with {user: user} only %}
+        {% else %}
+            <tr><td colspan="9">Keine Benutzer vorhanden.</td></tr>
+        {% endfor %}
+    </table>
+    <p><a href="index.php">← Zurück zum Dashboard</a></p>
+</div>
+{% endblock %}
+{% block modals %}
+    {% include 'components/user_create.html.twig' with {initial: false, csrf: '', target: '', error: '', username: '', email: ''} only %}
+    {% include 'components/admin_user_modals.html.twig' only %}
+{% endblock %}
+{% block scripts %}
+<script src="users.js"></script>
+{% endblock %}

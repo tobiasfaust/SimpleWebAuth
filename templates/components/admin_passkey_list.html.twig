@@ -1,0 +1,13 @@
+<ul>
+{% for credential in credentials %}
+    <li class="passkey-item">
+        <form class="rename-passkey" data-id="{{ credential.id }}">
+            <label for="passkey-name-{{ loop.index0 }}">Name</label>
+            <input id="passkey-name-{{ loop.index0 }}" type="text" maxlength="80" required value="{{ credential.name }}">
+            <button type="submit">Namen speichern</button>
+            <button type="button" class="remove" data-id="{{ credential.id }}">Entfernen</button>
+        </form>
+        <div class="hint">Angelegt: {{ credential.created }}</div>
+    </li>
+{% endfor %}
+</ul>

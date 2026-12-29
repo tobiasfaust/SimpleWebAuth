@@ -1,0 +1,6 @@
+{% if user %}
+<div class="welcome">
+    <a href="{{ logoutHref }}" class="logout-link" title="Logout"><i class="fa-solid fa-arrow-right-from-bracket logout-icon" aria-hidden="true"></i></a>
+    | Willkommen {{ user }}
+</div>
+{% endif %}
