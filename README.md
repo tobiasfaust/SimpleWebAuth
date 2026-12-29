@@ -118,64 +118,125 @@ Das Beispiel in `docker-compose/` lädt beim Image-Build den aktuellen Stand
 des GitHub-Standardbranches über Docker BuildKit und installiert SWA samt
 Composer-Abhängigkeiten unter `/opt/SimpleWebAuth`. Es benötigt keine lokale
 SWA-Arbeitskopie als Build-Kontext. Nicht gepushte Änderungen sind im Image
-nicht enthalten. Nur Konfiguration und Audit-Daten werden
-eingebunden; Tokens und PHP-Sessions gehen beim Neuerstellen verloren. Der
-Port 18443 ist ausschließlich an `127.0.0.1` gebunden. Das Beispiel ist nicht
+nicht enthalten. Konfiguration, Audit-Daten, Testzertifikate und FHEM-Daten
+liegen in benannten Docker-Volumes; Tokens und PHP-Sessions gehen beim
+Neuerstellen verloren. Der Port 18443 ist ausschließlich an `127.0.0.1`
+gebunden. Das Beispiel ist nicht
 für eine direkte Freigabe ins Internet vorgesehen.
 
-Für eine neue lokale Testinstallation im Verzeichnis `docker-compose/`:
+Das Beispiel enthält einen FHEM-Dienst mit dem unveränderten offiziellen Image
+`ghcr.io/fhem/fhem-docker:5-bookworm` und dessen Standardkonfiguration.
+Eine eigene FHEM-Konfiguration oder ein FHEM-Dockerfile ist nicht erforderlich.
+FHEM ist nur im Compose-Netz auf Port 8083 erreichbar; dieser Port wird nicht
+am Host veröffentlicht.
+Apache leitet `/fhem/` einschließlich WebSockets nach erfolgreicher SWA-Prüfung
+an FHEM weiter. Für eine neue FHEM-Installation lädt das FHEM-Image beim
+ersten Start die FHEM-Dateien herunter; dafür benötigt es Internetzugriff.
+Apache startet, sobald der FHEM-Healthcheck erfolgreich ist.
+
+**HTTPS-Hinweis:** Dieses Beispiel verwendet bereits TLS auf Container-Port 443
+(lokal Port 18443), nicht unverschlüsseltes HTTP auf Port 80.
+Für echte Installationen wird HTTPS mit einem gültigen
+**Let's-Encrypt-Zertifikat** empfohlen. Unverschlüsseltes HTTP ist kein
+geeigneter Ersatz: SWA verwendet sichere Cookies und Passkeys benötigen HTTPS.
+Nur die interne Verbindung zwischen Apache und FHEM verwendet HTTP.
+
+Für den schnellen lokalen Erststart werden nur Docker mit Compose und eine
+Internetverbindung benötigt, kein vorhandener Apache, Certbot oder lokales
+OpenSSL. Im heruntergeladenen Repository ausführen:
 
 ```sh
-(
-set -eu
-sudo install -d -o 33 -g 33 -m 700 /srv/SimpleWebAuth/config \
-  /srv/SimpleWebAuth/audit /srv/SimpleWebAuth/certs
-if sudo test -e /srv/SimpleWebAuth/certs/privkey.pem ||
-   sudo test -e /srv/SimpleWebAuth/certs/fullchain.pem; then
-  echo "Zertifikat existiert bereits; nichts überschrieben." >&2
-  exit 1
-fi
-sudo openssl req -x509 -newkey rsa:3072 -nodes -days 30 \
-  -keyout /srv/SimpleWebAuth/certs/privkey.pem \
-  -out /srv/SimpleWebAuth/certs/fullchain.pem \
-  -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost'
-sudo chown 33:33 /srv/SimpleWebAuth/certs/privkey.pem /srv/SimpleWebAuth/certs/fullchain.pem
-sudo chmod 600 /srv/SimpleWebAuth/certs/privkey.pem
+cd docker-compose
 docker compose up -d --build
-)
 ```
 
-Das selbstsignierte Zertifikat ist nur für lokale Tests geeignet und muss im
-Browser als vertrauenswürdig eingerichtet werden. Für andere Hosts und
-öffentliche Installationen sind gültige Zertifikate, passende Origins und eine
-Netzbeschränkungen für `/authadmin` erforderlich.
+Der erste Start kann durch Downloads einige Minuten dauern.
+Apache erzeugt beim ersten Start automatisch ein selbstsigniertes, 30 Tage
+gültiges Testzertifikat für `localhost`. Es liegt zusammen mit dem privaten
+Schlüssel im Volume `swa-certs`, eingebunden unter `/etc/apache2/swa-certs`.
+Die beiden Dateien heißen `fullchain.pem` und `privkey.pem`. Im Browser muss
+die Zertifikatswarnung für den lokalen Test bestätigt werden. Für Passkeys muss
+das Zertifikat zusätzlich als vertrauenswürdig eingerichtet sein.
+Das ist kein automatisch ausgestelltes Let's-Encrypt-Zertifikat.
 
-Beim Image-Build wird ein zufälliger Schlüssel erzeugt. Beim ersten
-Start kopiert Docker ihn und das leere Benutzerverzeichnis in das benannte
-Konfigurationsvolume.
-Ein bereits befülltes Volume bleibt unverändert; die Host-Verzeichnisse müssen
-vorher existieren. Konfiguration und Audit-Daten liegen physisch unter
-`/srv/SimpleWebAuth/config` bzw. `/srv/SimpleWebAuth/audit`.
+Auch der zufällige SWA-Signierschlüssel wird erst beim Start erzeugt und im
+Volume `swa-config` gespeichert, nicht im Image. Schlüssel und Zertifikat
+bleiben bei Neustarts und beim Neuerstellen der Container erhalten.
+Bestehende Dateien werden nicht überschrieben; unvollständige Zertifikate oder
+ein fehlender Signierschlüssel in einer bestehenden Installation führen zum
+Abbruch statt zu einer stillen Neuerzeugung. Host-Verzeichnisse müssen nicht
+vorbereitet werden.
 
 Nach dem Start `https://localhost:18443/authadmin/` öffnen und den ersten
 Administrator wie oben beschrieben anlegen. Für Passkeys
 die WebAuthn-Einstellungen wie oben beschrieben setzen; für dieses lokale
 Beispiel sind RP-ID `localhost` und Origin `https://localhost:18443`.
+Die Startseite `https://localhost:18443/` ist dagegen öffentlich und verlinkt
+die Administration und FHEM.
 
-Der beim Build erzeugte Schlüssel bleibt auch im Image und Build-Cache
-enthalten. Daher Image und Cache vertraulich behandeln, nicht veröffentlichen
-und nicht für getrennte Installationen wiederverwenden. Ein erneuter Build
-kann zwischengespeicherte Schichten verwenden; ein neues Image ändert außerdem
-keinen Schlüssel in einem bestehenden Volume. Konfiguration, Audit-Daten und
-das Zertifikat samt privatem Schlüssel regelmäßig vertraulich sichern.
+In der Benutzerverwaltung unter **Bearbeiten → Zugelassene Apps**
+`localhost/fhem` für den gewünschten Benutzer freigeben. Anschließend
+`https://localhost:18443/fhem` öffnen: Nach der Anmeldung erscheint FHEM.
+Ohne diese Freigabe wird der Zugriff auch mit gültiger Anmeldung verweigert.
+Der FHEM-CSRF-Schutz bleibt aktiviert.
+
+Für `https://example.com/fhem` stattdessen:
+
+- `SWA_SERVER_NAME=example.com` in einer lokalen `.env` neben der Compose-Datei
+  setzen; dadurch stimmen Apache-ServerName und SWA-Zielprüfung überein.
+- DNS auf den Docker-Host zeigen lassen, die Portfreigabe nach Einrichtung
+  einer passenden Netzbeschränkung für `/authadmin` auf `443:443` ändern und
+  ein gültiges Zertifikat für `example.com`, beispielsweise von Let's Encrypt,
+  beschaffen. Dazu den Volume-Eintrag für Zertifikate durch
+  `./certs:/etc/apache2/swa-certs:ro` ersetzen und `fullchain.pem` sowie
+  `privkey.pem` dort ablegen. Beide Dateien müssen für UID 33 (`www-data`)
+  lesbar sein. Die Erneuerung außerhalb dieses Beispiels automatisieren und
+  anschließend `docker compose exec apache apache2 -k graceful` ausführen.
+- In SWA `example.com/fhem` freigeben. Für Passkeys RP-ID `example.com` und
+  Origin `https://example.com` konfigurieren.
+
+FHEM-Dateien, die aktive `fhem.cfg` und Gerätezustände bleiben im benannten
+Volume `fhem-data` erhalten. Das offizielle Image initialisiert neue Volumes
+selbst; Änderungen in FHEM mit **Save config** speichern.
+Ein Neustart oder Neubau überschreibt keine bestehende FHEM-Konfiguration.
+Auch dieses Volume regelmäßig sichern; `docker compose down -v` würde die
+gespeicherten FHEM-Daten entfernen.
+
+Konfiguration, Audit-Daten und Zertifikate samt privatem Schlüssel regelmäßig
+vertraulich sichern. `docker compose down` erhält die benannten Volumes;
+`docker compose down -v` löscht auch Benutzer, Schlüssel und Testzertifikate.
+Für eine andere Domain ein passendes Zertifikat verwenden; ein vorhandenes
+Testzertifikat wird bei Änderungen von `SWA_SERVER_NAME` nicht neu ausgestellt.
 
 ## Apache Konfiguration
 
 Eine vollständige Beispielkonfiguration für HTTPS, die SWA-Aliase und die
 Authentifizierungsprüfung befindet sich in `docker-compose/apache.conf`.
 Die Pfade und die Zugriffsbeschränkung müssen zur eigenen Installation passen.
-Ein optionales FHEM-Proxybeispiel liegt unter
-`docker-compose/examples/fhem.conf.example` und ist nicht automatisch aktiviert.
+Die Struktur entspricht einer Installation mit öffentlichen Seiten und
+einzeln geschützten Apps:
+
+- `docker-compose/apache.conf`: TLS, öffentliches Webverzeichnis
+  `/var/www/public`, gemeinsame `RewriteMap` und Berechnung von `AUTHRES`.
+  Hier erfolgt keine globale Umleitung zur Anmeldung.
+- `docker-compose/examples/simplewebauth.conf.example`: SWA-Aliase sowie
+  Netzbeschränkung und Anmeldeschutz für `/authadmin`.
+- `docker-compose/examples/fhem.conf.example`: sämtliche FHEM-spezifischen
+  Zugriffsregeln, Umleitung zur Anmeldung und HTTP-/WebSocket-Proxy.
+- `docker-compose/html/index.html`: öffentliche Beispielstartseite ohne SWA.
+
+Das FHEM-Proxybeispiel unter `docker-compose/examples/fhem.conf.example`
+ist im Docker-Beispiel bereits aktiviert. Bei einer eigenen Apache-Installation
+die Datei innerhalb des geschützten VirtualHosts einbinden und zusätzlich
+`proxy` und `proxy_http` aktivieren. Die gemeinsame `RewriteMap` muss im
+VirtualHost verfügbar sein; das App-Modul prüft ihr Ergebnis sowohl für HTTP
+als auch für WebSocket-Upgrades.
+Für weitere Apps ein eigenes Modul nach diesem Muster anlegen, Pfad und
+Backend anpassen, im Dockerfile kopieren und im VirtualHost einbinden.
+Das Modul muss `DENY` mit HTTP 403 ablehnen und bei fehlender Anmeldung nach
+`/auth/check.php` umleiten. Den neuen ServerName/Pfad anschließend für die
+gewünschten Benutzer in SWA freigeben. Öffentliche Dateien im DocumentRoot
+benötigen dagegen keine SWA-Freigabe.
 Backend-Apps nur intern binden, beispielsweise:
 
 ```

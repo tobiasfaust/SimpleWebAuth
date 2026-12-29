@@ -1,0 +1,23 @@
+Alias /auth /opt/SimpleWebAuth/public/
+Alias /authadmin /opt/SimpleWebAuth/admin/
+
+<Directory /opt/SimpleWebAuth/public>
+    Options -Indexes
+    AllowOverride None
+    Require all granted
+</Directory>
+<Directory /opt/SimpleWebAuth/admin>
+    Options -Indexes
+    AllowOverride None
+    Require all granted
+</Directory>
+
+<LocationMatch "^/authadmin(?:/|$)">
+    Require ip 127.0.0.1 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+    RewriteEngine On
+    RewriteCond expr "!(-R '127.0.0.1' || -R '::1' || -R '10.0.0.0/8' || -R '172.16.0.0/12' || -R '192.168.0.0/16')"
+    RewriteRule ^ - [F,END]
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteCond %{ENV:AUTHRES} !^OK$
+    RewriteRule ^ /auth/check.php?return=%{REQUEST_URI} [R=302,L,NE]
+</LocationMatch>

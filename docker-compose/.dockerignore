@@ -1,3 +1,9 @@
 *
 !Dockerfile
 !apache.conf
+!entrypoint.sh
+!examples/
+!examples/fhem.conf.example
+!examples/simplewebauth.conf.example
+!html/
+!html/index.html

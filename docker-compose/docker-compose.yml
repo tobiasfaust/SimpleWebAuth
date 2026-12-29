@@ -5,22 +5,27 @@ services:
     image: simplewebauth-example:local
     build:
       context: .
+    environment:
+      SWA_SERVER_NAME: "${SWA_SERVER_NAME:-localhost}"
+    depends_on:
+      fhem:
+        condition: service_healthy
     ports:
       - "127.0.0.1:18443:443"
     volumes:
       - swa-config:/opt/SimpleWebAuth/config
       - swa-audit:/opt/SimpleWebAuth/audit
-      - /srv/SimpleWebAuth/certs:/etc/apache2/swa-certs:ro
+      - swa-certs:/etc/apache2/swa-certs
+    restart: unless-stopped
+
+  fhem:
+    image: ghcr.io/fhem/fhem-docker:5-bookworm
+    volumes:
+      - fhem-data:/opt/fhem
     restart: unless-stopped
 
 volumes:
+  fhem-data:
   swa-config:
-    driver_opts:
-      type: none
-      device: /srv/SimpleWebAuth/config
-      o: bind
   swa-audit:
-    driver_opts:
-      type: none
-      device: /srv/SimpleWebAuth/audit
-      o: bind
+  swa-certs:
