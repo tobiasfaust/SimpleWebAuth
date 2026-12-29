@@ -503,9 +503,9 @@ foreach ($jsonFiles as $jsonFile) {
                                     <button type="button" class="save-targets">Speichern</button>
                                 </td>
                                 <td>
-                                    <button class="btn-toggle"><?= (isset($u['enabled']) ? (int)$u['enabled'] : 1) ? 'Deaktivieren' : 'Aktivieren' ?></button>
+                                    <button class="btn-toggle"<?= $u['id'] === $loggedUser ? ' disabled title="Der eigene Benutzer kann nicht deaktiviert werden."' : '' ?>><?= (isset($u['enabled']) ? (int)$u['enabled'] : 1) ? 'Deaktivieren' : 'Aktivieren' ?></button>
                                     <button class="btn-info">Info</button>
-                                    <button class="btn-delete danger">Löschen</button>
+                                    <button class="btn-delete danger"<?= $u['id'] === $loggedUser ? ' disabled title="Der eigene Benutzer kann nicht gelöscht werden."' : '' ?>>Löschen</button>
                                 </td>
                         </tr>
                 <?php endforeach; endif; ?>

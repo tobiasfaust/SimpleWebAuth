@@ -111,3 +111,36 @@ declare(strict_types=1);
         equals(400, api(['action' => 'toggle_enabled', 'username' => 'testadmin', 'enabled' => 0], $cookie)['status'],
             'Acting administrator disabled itself');
     });
+
+    testCase('User action buttons protect the acting administrator', function () use ($fixture, $testSecret) {
+        $checkButtons = static function (string $body, bool $aliceDisabled): void {
+            foreach (['testadmin' => true, 'alice' => $aliceDisabled] as $username => $disabled) {
+                expect((bool)preg_match('/<tr data-user="' . $username . '".*?<\/tr>/s', $body, $row),
+                    'User row missing: ' . $username);
+                foreach (['btn-delete danger', 'btn-toggle'] as $class) {
+                    expect((bool)preg_match('/<button class="' . $class . '"([^>]*)>/', $row[0], $button),
+                        'Button missing: ' . $class . ' for ' . $username);
+                    equals($disabled, (bool)preg_match('/\bdisabled\b/', $button[1]),
+                        'Button state for ' . $class . ' for ' . $username);
+                }
+            }
+        };
+        $cookie = signedCookie('testadmin', time() + 300, $testSecret);
+        $checkButtons(request('/admin/users.php', null, $cookie)['body'], false);
+
+        $alice = readData($fixture . '/config/users/alice.json');
+        $alice['swa_admin'] = true;
+        writeData($fixture . '/config/users/alice.json', $alice);
+        $checkButtons(request('/admin/users.php', null, $cookie)['body'], false);
+        equals(400, api(['action' => 'delete_user', 'username' => 'testadmin'], $cookie)['status'],
+            'Acting administrator deleted itself');
+        equals(400, api(['action' => 'toggle_enabled', 'username' => 'testadmin', 'enabled' => 0], $cookie)['status'],
+            'Acting administrator disabled itself');
+        equals(200, api(['action' => 'toggle_enabled', 'username' => 'alice', 'enabled' => 0], $cookie)['status'],
+            'Other administrator could not be disabled');
+        equals(200, api(['action' => 'toggle_enabled', 'username' => 'alice', 'enabled' => 1], $cookie)['status'],
+            'Other administrator could not be enabled');
+        equals(200, api(['action' => 'delete_user', 'username' => 'alice'], $cookie)['status'],
+            'Other administrator could not be deleted');
+        expect(!fileExists($fixture . '/config/users/alice.json'), 'Other administrator was not deleted');
+    });

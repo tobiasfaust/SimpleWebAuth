@@ -63,6 +63,7 @@ button {
 button:hover { background:#eee; }
 button.secondary { background:#fafafa; }
 button.danger { background:#ffeaea; border-color:#ff8a8a; }
+button:disabled { opacity:0.5; cursor:not-allowed; }
 
 a.button-link {
     display: inline-block;
