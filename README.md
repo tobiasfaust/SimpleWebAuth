@@ -233,7 +233,7 @@ der Karte nur lesbar.
 
 Bearbeiten öffnet einen vertikal aufgebauten Dialog. E-Mail, Cookie-Laufzeit,
 Frigate-Rolle, Status, SWA-Administratorrolle, MFA und zugelassene Apps werden
-gemeinsam validiert und gespeichert. Benutzername und historische Zeitstempel
+gemeinsam validiert und gespeichert. Historische Zeitstempel
 bleiben unveränderlich. Das Passwort bleibt als `******` maskiert und wird nur
 nach Aktivierung über das Stiftsymbol geändert. Abbrechen verwirft die Eingaben.
 Passkeys werden ausschließlich über den Link auf der Hauptkarte verwaltet.
@@ -259,6 +259,11 @@ mindestens einen Passkey auf dem Gerät des Benutzers und aktiviert anschließen
 die MFA-Checkbox. Mehrere Passkeys können registriert werden; bei aktivem MFA
 ist das Entfernen des letzten Passkeys nicht möglich. Nur SWA-Administratoren
 können Passkeys verwalten und MFA aktivieren oder im Notfall deaktivieren.
+Im Bearbeiten-Dialog erläutern Fragezeichensymbole die SWA-Administratorrolle
+und MFA: Die Hilfetexte erscheinen bei Mauszeigerkontakt oder Tastaturfokus
+als kleine Overlays, ohne Platz im Dialog zu belegen.
+Ohne registrierten Passkey bleibt die MFA-Checkbox deaktiviert; ein dauerhaft
+sichtbarer roter Hinweis erklärt die fehlende Voraussetzung.
 Passkeys können bei der Registrierung benannt und später umbenannt werden.
 Ohne Eingabe wird ein Standardname wie „Passkey 1“ vergeben. Das Anlagedatum
 wird angezeigt, sofern es gespeichert ist; bestehende Passkeys bleiben nutzbar.

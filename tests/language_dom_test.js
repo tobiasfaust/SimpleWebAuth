@@ -32,6 +32,51 @@ async function run() {
         passkeyCount: 2, mfa: false, mfaError: false, mfaDisabled: false, targetsValid: true, targets: 'example.test/'
     };
     const admin = {...alice, id: 'testadmin', urlId: 'testadmin', admin: true, self: true, lastAdmin: true};
+    for (const [language, expected] of [
+        ['deu', {admin: /unabhängig von der Frigate-Rolle/, mfa: /zusätzlich zum Passwort/, missing: /MFA kann nicht aktiviert werden/, invalid: 'MFA-Daten fehlerhaft.'}],
+        ['eng', {admin: /independent of the Frigate role/, mfa: /in addition to the password/, missing: /MFA cannot be enabled/, invalid: 'Invalid MFA data.'}]
+    ]) {
+        for (const [state, user] of [
+            ['ready', alice],
+            ['missing', {...alice, passkeyCount: 0, mfaDisabled: true}],
+            ['invalid', {...alice, passkeyCount: 0, mfaDisabled: true, mfaError: true}]
+        ]) {
+            const dom = new JSDOM(renderMarkup('components/admin_user_edit.html.twig', {user}, language));
+            try {
+                const document = dom.window.document;
+                const adminCheckbox = document.querySelector('[name="swa_admin"]');
+                assert.match(document.getElementById(adminCheckbox.getAttribute('aria-describedby')).textContent, expected.admin);
+                const mfaCheckbox = document.querySelector('[name="mfa_enabled"]');
+                const descriptions = mfaCheckbox.getAttribute('aria-describedby').split(' ')
+                    .map(id => document.getElementById(id));
+                assert.match(descriptions[0].textContent, expected.mfa);
+                for (const checkbox of [adminCheckbox, mfaCheckbox]) {
+                    const row = checkbox.closest('.user-edit-option');
+                    const trigger = row.querySelector('.help-tooltip-trigger');
+                    const tooltip = row.querySelector('[role="tooltip"]');
+                    assert.equal(trigger.type, 'button');
+                    assert.equal(trigger.closest('label'), null, 'Help must not toggle the checkbox');
+                    assert.equal(trigger.getAttribute('aria-describedby'), tooltip.id);
+                    assert.equal(checkbox.getAttribute('aria-describedby').split(' ')[0], tooltip.id);
+                }
+                assert.equal(mfaCheckbox.disabled, state !== 'ready');
+                const warning = document.getElementById('edit-mfa-unavailable-alice');
+                if (state === 'ready') {
+                    assert.equal(warning, null);
+                    assert.equal(descriptions.length, 1);
+                } else {
+                    assert.equal(descriptions[1], warning);
+                    assert.equal(warning.hidden, false);
+                    assert.equal(warning.classList.contains('error'), true);
+                    if (state === 'missing') assert.match(warning.textContent, expected.missing);
+                    else assert.equal(warning.textContent, expected.invalid);
+                }
+            } finally {
+                dom.window.close();
+            }
+        }
+    }
+    console.log('PASS Translated checkbox tooltips and persistent MFA warnings distinguish missing passkeys from invalid data');
     function userView(accounts, username) {
         const selectedUser = accounts.find(user => user.id === username) || accounts[0];
         return {
@@ -107,7 +152,9 @@ async function run() {
         assert.equal(edit.style.display, 'flex');
         assert.equal(document.activeElement, email);
         assert.equal(edit.querySelector('a[href*="passkeys.php"]'), null);
-        assert.equal(edit.querySelector('#edit-username-alice').readOnly, true);
+        assert.equal(edit.querySelector('#edit-username-alice'), null);
+        assert.equal(edit.querySelector('input'), email);
+        assert.match(edit.querySelector('h3').textContent, /alice/);
         assert.equal(edit.querySelector('#edit-password-alice').value, '******');
         assert.equal(password.disabled, true);
         email.value = 'new@example.test';
@@ -115,6 +162,7 @@ async function run() {
         await tick();
         assert.equal(calls.length, 2);
         assert.equal(calls[1].fields.action, 'update_user');
+        assert.equal(calls[1].fields.username, 'alice');
         assert.equal(calls[1].fields.csrf, 'users-token');
         assert.equal(calls[1].fields.email, 'new@example.test');
         assert.equal('password' in calls[1].fields, false);
@@ -141,7 +189,7 @@ async function run() {
         assert.equal(document.activeElement, form.querySelector('.edit-password'));
         form.querySelector('.user-edit-cancel').focus();
         edit.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true}));
-        assert.equal(document.activeElement, edit.querySelector('#edit-username-alice'));
+        assert.equal(document.activeElement, email);
         edit.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Tab', shiftKey: true, bubbles: true, cancelable: true}));
         assert.equal(document.activeElement, form.querySelector('.user-edit-cancel'));
         form.querySelector('.user-edit-cancel').click();

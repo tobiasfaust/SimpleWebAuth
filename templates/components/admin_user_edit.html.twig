@@ -1,8 +1,6 @@
 <div id="edit-{{ user.id }}" class="modal user-edit-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-title-{{ user.id }}" aria-hidden="true">
     <form class="modal-content user-edit-form" data-user="{{ user.id }}" method="post" action="">
         <h3 id="edit-title-{{ user.id }}">{{ t('admin.user.edit.title', {username: user.id}) }}</h3>
-        <label for="edit-username-{{ user.id }}">{{ t('common.field.username') }}</label>
-        <input id="edit-username-{{ user.id }}" value="{{ user.id }}" readonly>
         <label for="edit-email-{{ user.id }}">{{ t('common.field.email') }}</label>
         <input id="edit-email-{{ user.id }}" name="email" type="email" value="{{ user.email }}">
         <label for="edit-password-{{ user.id }}">{{ t('common.field.password') }}</label>
@@ -28,10 +26,20 @@
             <option value="admin"{% if user.roleAdmin %} selected{% endif %}>{{ t('common.role.admin') }}</option>
         </select>
         <label class="user-edit-checkbox"><input name="enabled" type="checkbox"{% if user.enabled %} checked{% endif %}{% if user.self or user.lastAdmin %} disabled{% endif %}> {{ t('admin.user.status.enabled') }}</label>
-        <label class="user-edit-checkbox"><input name="swa_admin" type="checkbox"{% if user.admin %} checked{% endif %}{% if user.self or user.lastAdmin %} disabled{% endif %}> {{ t('common.role.swa_admin') }}</label>
+        <div class="user-edit-option">
+            <label class="user-edit-checkbox"><input name="swa_admin" type="checkbox" aria-describedby="edit-admin-hint-{{ user.id }}"{% if user.admin %} checked{% endif %}{% if user.self or user.lastAdmin %} disabled{% endif %}> {{ t('common.role.swa_admin') }}</label>
+            {% include 'components/help_tooltip.html.twig' with {id: 'edit-admin-hint-' ~ user.id, label: t('common.role.swa_admin'), text: t('admin.user.swa_admin.hint')} only %}
+        </div>
         {% if user.lastAdmin %}<p class="hint">{{ t('admin.user.action.last_admin') }}</p>{% endif %}
-        <label class="user-edit-checkbox"><input name="mfa_enabled" type="checkbox"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> {{ t('admin.user.mfa.enable') }}</label>
-        {% if user.mfaError %}<p class="hint">{{ t('admin.user.mfa.invalid_data') }}</p>{% endif %}
+        <div class="user-edit-option">
+            <label class="user-edit-checkbox"><input name="mfa_enabled" type="checkbox" aria-describedby="edit-mfa-hint-{{ user.id }}{% if user.mfaError or user.mfaDisabled %} edit-mfa-unavailable-{{ user.id }}{% endif %}"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> {{ t('admin.user.mfa.enable') }}</label>
+            {% include 'components/help_tooltip.html.twig' with {id: 'edit-mfa-hint-' ~ user.id, label: t('admin.user.mfa.enable'), text: t('admin.user.mfa.hint')} only %}
+        </div>
+        {% if user.mfaError %}
+            <p id="edit-mfa-unavailable-{{ user.id }}" class="hint error">{{ t('admin.user.mfa.invalid_data') }}</p>
+        {% elseif user.mfaDisabled %}
+            <p id="edit-mfa-unavailable-{{ user.id }}" class="hint error">{{ t('admin.user.mfa.passkey_required') }}</p>
+        {% endif %}
         <label for="edit-targets-{{ user.id }}">{{ t('admin.user.header.allowed_apps') }}</label>
         <textarea id="edit-targets-{{ user.id }}" name="targets" rows="4">{{ user.targets }}</textarea>
         <p class="hint">{{ t('admin.user.targets_hint') }}</p>
