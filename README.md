@@ -1,7 +1,7 @@
 ## Zweck
 Dieses Projekt bietet browserbasierte Anmeldung mit Passwort, optionalem
 Passkey und persistentem Cookie. Es soll eine einfache Basic-Auth ersetzen.
-Falls ein gültiges Authentifizierungs-cookie vorliegt wird man transparent zur Applikation weitergeleitet. Andernfalls muss man sich einmal anmelden um das Cookie zu setzen. Anschließend wird man zur Applikation weitergeleitet.
+Falls ein gültiges Authentifizierungs-cookie vorliegt wird man transparent zur Applikation weitergeleitet. Andernfalls muss man sich einmal anmelden um das Cookie zu setzen. Optional, wenn MFA mit Passkey aktiviert ist, wird zusätzlich die Passkey-Anmeldung durchgeführt um die Sicherheit zusätzlich durch Multi-Faktor-Authentifizierung zu erhöhen. Anschließend wird man zur Applikation weitergeleitet.
 <br>
 Voraussetzungen ist der Betrieb und Konfiguration eines eigenen Apache2 Webservers.
 
