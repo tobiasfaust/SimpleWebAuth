@@ -79,6 +79,8 @@ declare(strict_types=1);
         }
         equals(403, request('/admin/users.php', ['action' => 'delete_user', 'username' => 'alice'], $nonAdmin)['status'],
             'Non-admin modified user');
+        equals(403, request('/admin/users.php', ['action' => 'get_users', 'username' => 'testadmin'], $nonAdmin)['status'],
+            'Non-admin loaded user view');
         expect(fileExists($fixture . '/config/users/alice.json'), 'Non-admin deleted user');
     });
 
@@ -86,6 +88,8 @@ declare(strict_types=1);
         $adminCookie = signedCookie('testadmin', time() + 300, $testSecret);
         equals(403, request('/admin/users.php', ['action' => 'delete_user', 'username' => 'alice'], $adminCookie)['status'],
             'User deletion without CSRF accepted');
+        equals(403, request('/admin/users.php', ['action' => 'get_users', 'username' => 'alice'], $adminCookie)['status'],
+            'User view without CSRF accepted');
         equals(403, request('/admin/settings.php', ['action' => 'save_global', 'csrf' => ''], $adminCookie)['status'],
             'Settings change without CSRF accepted');
         equals(403, api(['action' => 'set_mfa', 'username' => 'alice', 'enabled' => '1'], $adminCookie)['status'],
@@ -113,12 +117,13 @@ declare(strict_types=1);
     });
 
     testCase('User action buttons protect the acting administrator', function () use ($fixture, $testSecret) {
-        $checkButtons = static function (string $body, bool $aliceDisabled): void {
+        $checkButtons = static function (bool $aliceDisabled): void {
             foreach (['testadmin' => true, 'alice' => $aliceDisabled] as $username => $disabled) {
-                expect((bool)preg_match('/<tr data-user="' . $username . '".*?<\/tr>/s', $body, $row),
-                    'User row missing: ' . $username);
+                $body = api(['action' => 'get_users', 'username' => $username])['json']['cardHtml'];
+                expect((bool)preg_match('/<article[^>]*data-user="' . $username . '".*?<\/article>/s', $body, $row),
+                    'User card missing: ' . $username);
                 foreach (['btn-delete danger', 'btn-toggle'] as $class) {
-                    expect((bool)preg_match('/<button class="' . $class . '"([^>]*)>/', $row[0], $button),
+                    expect((bool)preg_match('/<button[^>]*class="' . $class . '"([^>]*)>/', $row[0], $button),
                         'Button missing: ' . $class . ' for ' . $username);
                     equals($disabled, (bool)preg_match('/\bdisabled\b/', $button[1]),
                         'Button state for ' . $class . ' for ' . $username);
@@ -126,12 +131,16 @@ declare(strict_types=1);
             }
         };
         $cookie = signedCookie('testadmin', time() + 300, $testSecret);
-        $checkButtons(request('/admin/users.php', null, $cookie)['body'], false);
+        $checkButtons(false);
+        $page = api(['action' => 'get_users', 'username' => 'testadmin'], $cookie)['json']['editHtml'];
+        expect(str_contains($page, 'Der letzte aktive SWA-Administrator'), 'Last administrator explanation missing');
+        expect((bool)preg_match('/<div id="edit-testadmin".*?<input name="swa_admin"[^>]*checked[^>]*disabled/s', $page),
+            'Last administrator checkbox not protected');
 
         $alice = readData($fixture . '/config/users/alice.json');
         $alice['swa_admin'] = true;
         writeData($fixture . '/config/users/alice.json', $alice);
-        $checkButtons(request('/admin/users.php', null, $cookie)['body'], false);
+        $checkButtons(false);
         equals(400, api(['action' => 'delete_user', 'username' => 'testadmin'], $cookie)['status'],
             'Acting administrator deleted itself');
         equals(400, api(['action' => 'toggle_enabled', 'username' => 'testadmin', 'enabled' => 0], $cookie)['status'],
@@ -143,4 +152,64 @@ declare(strict_types=1);
         equals(200, api(['action' => 'delete_user', 'username' => 'alice'], $cookie)['status'],
             'Other administrator could not be deleted');
         expect(!fileExists($fixture . '/config/users/alice.json'), 'Other administrator was not deleted');
+    });
+
+    testCase('User cards show readonly history and keep passkeys outside the edit overlay', function () use ($fixture) {
+        $user = readData($fixture . '/config/users/alice.json');
+        $user['created_at'] = 1700000000;
+        $user['last_pw_generated_at'] = 1700000100;
+        $user['email'] = '<img src=x onerror=alert(1)>';
+        writeData($fixture . '/config/users/alice.json', $user);
+        $login = date('c', 1700000200);
+        file_put_contents($fixture . '/audit/2026-01-01.log', "$login LOGIN_GRANTED for user=alice ip=127.0.0.1 target=/app\n");
+        $page = request('/admin/users.php');
+        equals(200, $page['status'], 'User cards page failed');
+        expect((bool)preg_match('/<article[^>]*data-user="alice".*?<\/article>/s', $page['body'], $card), 'Alice card missing');
+        expect(str_contains($page['body'], 'id="user-tab-alice"'), 'Username tab missing');
+        expect(str_contains($card[0], 'btn-edit'), 'Edit action missing');
+        expect(str_contains($card[0], '&lt;img src=x'), 'User data not escaped');
+        expect(!preg_match('/<(?:input|select|textarea)\b/', $card[0]), 'Card is editable');
+        expect(str_contains($card[0], date('d.m.Y H:i:s', 1700000200)), 'Last login not shown');
+        expect(str_contains($card[0], 'passkeys.php?username=alice'), 'Passkey link missing');
+        expect((bool)preg_match('/<div id="edit-alice".*?<\/form>/s', $page['body'], $edit), 'Edit overlay missing');
+        expect(!str_contains($edit[0], 'passkeys.php'), 'Passkeys leaked into edit overlay');
+        expect(str_contains($edit[0], 'value="******" readonly'), 'Password is not masked');
+        expect(str_contains($edit[0], 'name="password" type="password" autocomplete="new-password" disabled'),
+            'Password change enabled without pencil action');
+    });
+
+    testCase('User tabs load one current Twig panel without leaking account secrets', function () use ($fixture) {
+        $page = request('/admin/users.php')['body'];
+        equals(1, substr_count($page, '<article class="user-card"'), 'More than one main card rendered');
+        equals(1, substr_count($page, 'class="modal user-edit-modal"'), 'More than one edit dialog rendered');
+        expect(str_contains($page, 'id="user-tab-alice"') && str_contains($page, 'id="user-tab-testadmin"'),
+            'User tabs missing');
+        expect(!str_contains($page, 'id="edit-testadmin"'), 'Inactive user form loaded initially');
+        $path = $fixture . '/config/users/testadmin.json';
+        $user = readData($path);
+        $user['email'] = 'changed@example.test';
+        $user['enabled'] = 1;
+        $user['password_hash'] = password_hash('ViewTest9!', PASSWORD_DEFAULT);
+        writeData($path, $user);
+        $response = api(['action' => 'get_users', 'username' => 'testadmin']);
+        equals(200, $response['status'], 'User view failed');
+        equals('no-store', $response['headers']['cache-control'][0] ?? '', 'User view can be cached');
+        $view = $response['json'];
+        equals('testadmin', $view['selectedUser'], 'Wrong user selected');
+        expect(str_contains($view['cardHtml'], 'changed@example.test'), 'Latest account state not loaded');
+        expect(str_contains($view['editHtml'], 'value="changed@example.test"'), 'Edit form is stale');
+        equals(1, substr_count($view['cardHtml'], '<article '), 'View contains multiple cards');
+        equals(1, substr_count($view['tabsHtml'], 'aria-selected="true"'), 'Wrong number of active tabs');
+        expect((bool)preg_match('/id="user-tab-testadmin"[^>]*aria-selected="true"/s', $view['tabsHtml']),
+            'Selected tab does not match panel');
+        expect(!str_contains($response['body'], $user['password_hash']), 'Password hash leaked into user view');
+        expect(!str_contains($response['body'], 'auth_version'), 'Authentication state leaked into user view');
+        equals(400, api(['action' => 'get_users', 'username' => '../alice'])['status'], 'Invalid selection accepted');
+        equals(400, api(['action' => 'get_users', 'username' => ['alice']])['status'], 'Array selection accepted');
+        $alicePath = $fixture . '/config/users/alice.json';
+        unlink($alicePath);
+        $view = api(['action' => 'get_users', 'username' => 'alice'])['json'];
+        equals('testadmin', $view['selectedUser'], 'Deleted selection did not choose remaining user');
+        expect(!str_contains($view['tabsHtml'], 'user-tab-alice'), 'Deleted tab still present');
+        expect(!fileExists($alicePath), 'Loading a deleted user recreated its account');
     });

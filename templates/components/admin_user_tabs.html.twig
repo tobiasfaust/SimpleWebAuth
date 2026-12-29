@@ -1,0 +1,6 @@
+{% for user in users %}
+    <button type="button" class="user-tab" id="user-tab-{{ user.id }}" role="tab"
+        data-user="{{ user.id }}" data-order="{{ loop.index0 }}" aria-controls="user-panel"
+        aria-selected="{{ selectedUser and user.id == selectedUser.id ? 'true' : 'false' }}"
+        tabindex="{{ selectedUser and user.id == selectedUser.id ? '0' : '-1' }}" title="{{ user.id }}">{{ user.id }}</button>
+{% endfor %}

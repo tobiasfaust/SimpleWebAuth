@@ -50,7 +50,9 @@ PHP;
         try {
             equals("locked\n", fgets($pipes[1]), 'Concurrent writer did not acquire lock');
             $cookie = signedCookie('testadmin', time() + 300, $testSecret);
-            expect(api(['action' => 'update_email', 'username' => 'alice', 'email' => 'updated@example.test'], $cookie)['json']['ok'],
+            expect(api(['action' => 'update_user', 'username' => 'alice', 'email' => 'updated@example.test',
+                'seconds' => '3600', 'role' => 'viewer', 'enabled' => '1', 'swa_admin' => '0',
+                'mfa_enabled' => '0', 'targets' => ''], $cookie)['json']['ok'],
                 'Concurrent email update failed');
             $error = stream_get_contents($pipes[2]);
             fclose($pipes[1]);
@@ -68,6 +70,68 @@ PHP;
                 proc_close($process);
             }
         }
+    });
+
+    testCase('Edit overlay updates settings atomically and changes passwords only when requested', function () use ($fixture) {
+        $path = $fixture . '/config/users/alice.json';
+        $original = readData($path);
+        $original['created_at'] = 1700000000;
+        $original['custom_field'] = 'preserved';
+        writeData($path, $original);
+        $base = ['action' => 'update_user', 'username' => 'alice', 'email' => 'updated@example.test',
+            'seconds' => '7200', 'role' => 'admin', 'enabled' => '1', 'swa_admin' => '1',
+            'mfa_enabled' => '0', 'targets' => 'example.test/app'];
+        foreach ([
+            ['email' => 'invalid'], ['seconds' => '12foo'], ['role' => 'owner'],
+            ['targets' => 'https://example.test/'], ['mfa_enabled' => '1'],
+            ['password' => 'GoodPass1!', 'password2' => 'different'],
+            ['password' => 'weak', 'password2' => 'weak'],
+        ] as $invalid) {
+            equals(400, api(array_replace($base, $invalid))['status'], 'Invalid edit was accepted');
+            equals($original, readData($path), 'Invalid edit partially changed the account');
+        }
+        equals(200, api($base + ['id' => 'renamed', 'created_at' => '0'])['status'], 'Valid edit failed');
+        $user = readData($path);
+        equals($original['password_hash'], $user['password_hash'], 'Password changed without requesting it');
+        equals(1700000000, $user['created_at'], 'Creation history was edited');
+        equals('alice', $user['id'], 'Username changed');
+        equals('preserved', $user['custom_field'], 'Unrelated account fields lost');
+        equals(7200, $user['cookie_exp_seconds'], 'Expiry not saved');
+        equals(['example.test/app'], $user['allowed_targets'], 'Targets not saved');
+        expect($user['swa_admin'] === true, 'Admin setting not saved');
+        expect(api($base + ['password' => 'NewPass2!', 'password2' => 'NewPass2!'])['json']['ok'], 'Password edit failed');
+        $user = readData($path);
+        expect(password_verify('NewPass2!', $user['password_hash']), 'Edited password hash is wrong');
+        equals($user['updated_at'], $user['last_pw_generated_at'], 'Password history not updated');
+        $self = array_replace($base, ['username' => 'testadmin', 'swa_admin' => '0']);
+        equals(400, api($self)['status'], 'Acting admin role removed through edit');
+        $self['enabled'] = '0';
+        equals(400, api($self)['status'], 'Acting admin disabled through edit');
+        $user['swa_admin'] = false;
+        writeData($path, $user);
+        $self['enabled'] = '1';
+        equals('last_admin', api($self)['json']['error'], 'Last admin not protected through edit');
+        expect(readData($fixture . '/config/users/testadmin.json')['swa_admin'] === true, 'Last admin role was lost');
+    });
+
+    testCase('Edit overlay preserves passkeys and requires reauthentication after own MFA changes', function () use ($fixture, $testSecret) {
+        configureWebauthnFixture();
+        registerTestPasskey(testAuthenticator());
+        $path = $fixture . '/config/users/alice.json';
+        $old = readData($path);
+        $base = ['action' => 'update_user', 'username' => 'alice', 'email' => 'alice@example.test',
+            'seconds' => '3600', 'role' => 'viewer', 'enabled' => '1', 'swa_admin' => '1',
+            'mfa_enabled' => '1', 'targets' => 'example.test/'];
+        expect(api($base)['json']['ok'], 'Edit could not enable MFA');
+        $user = readData($path);
+        equals($old['passkeys'], $user['passkeys'], 'Passkeys were edited by account form');
+        expect($user['mfa_enabled'] === true && isset($user['auth_version']), 'MFA state not updated');
+        $cookie = 'AUTH=' . base64_encode(json_encode(make_auth_payload('alice', time() + 300, $user, $testSecret)));
+        $csrf = hash_hmac('sha256', 'users:' . substr($cookie, 5), $testSecret);
+        $response = api(array_replace($base, ['mfa_enabled' => '0', 'csrf' => $csrf]), $cookie);
+        expect($response['json']['ok'] && $response['json']['reauthenticate'], 'Own MFA change retained old login');
+        equals('BAD', validateCookie($cookie), 'Old authentication cookie survived MFA change');
+        equals($old['passkeys'], readData($path)['passkeys'], 'Disabling MFA removed passkeys');
     });
 
     testCase('Recreating a user does not revive old authentication cookies', function () use ($testSecret) {

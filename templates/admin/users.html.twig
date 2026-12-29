@@ -1,35 +1,38 @@
 {% extends 'layouts/admin.html.twig' %}
 {% block title %}{{ t('admin.user.title') }}{% endblock %}
 {% block content %}
-<div id="users-config" data-frigate-role-csrf="{{ roleCsrf }}" data-mfa-csrf="{{ mfaCsrf }}" data-admin-csrf="{{ adminCsrf }}" data-users-csrf="{{ usersCsrf }}" data-current-admin="{{ loggedUser }}">
+{% set selectedUser = users|first ?: null %}
+<div id="users-config" data-users-csrf="{{ usersCsrf }}">
     <h1>{{ t('admin.user.title') }}</h1>
     <div class="actions-bar"><button id="btnCreate">+ {{ t('common.user.create') }}</button></div>
     <div id="toast" class="toast" style="display:none;"></div>
-    <p class="hint">{{ t('admin.user.targets_hint') }}</p>
-    <table>
-        <tr>
-            <th>{{ t('admin.user.header.username') }}</th>
-            <th>{{ t('admin.user.header.password') }}</th>
-            <th>{{ t('admin.user.header.email') }}</th>
-            <th>{{ t('admin.user.header.cookie_expiry') }}</th>
-            <th>{{ t('admin.user.header.frigaterole') }}</th>
-            <th>{{ t('admin.user.header.swa_admin') }}</th>
-            <th>{{ t('admin.user.header.passkeys_mfa') }}</th>
-            <th>{{ t('admin.user.header.allowed_apps') }}</th>
-            <th>{{ t('admin.user.header.actions') }}</th>
-        </tr>
-        {% for user in users %}
-            {% include 'components/admin_user_row.html.twig' with {user: user} only %}
-        {% else %}
-            <tr><td colspan="9">{{ t('admin.user.empty') }}</td></tr>
-        {% endfor %}
-    </table>
+    <div id="users-load-error" class="flash err" role="alert" hidden>
+        <span>{{ t('admin.user.load.failed') }}</span>
+        <button id="users-retry" type="button">{{ t('admin.user.load.retry') }}</button>
+    </div>
+    <div class="user-workspace">
+        <div id="user-tabs" class="user-tabs" role="tablist" aria-label="{{ t('admin.user.tabs.label') }}">
+            {% include 'components/admin_user_tabs.html.twig' with {users: users, selectedUser: selectedUser} only %}
+        </div>
+        <div id="user-panel" role="tabpanel"{% if selectedUser %} aria-labelledby="user-tab-{{ selectedUser.id }}"{% endif %}>
+            {% if selectedUser %}
+                {% include 'components/admin_user_card.html.twig' with {user: selectedUser} only %}
+            {% else %}
+                <p>{{ t('admin.user.empty') }}</p>
+            {% endif %}
+        </div>
+    </div>
     <p><a href="index.php">{{ t('admin.dashboard.back') }}</a></p>
 </div>
 {% endblock %}
 {% block modals %}
     {% include 'components/user_create.html.twig' with {initial: false, csrf: '', target: '', error: '', username: '', email: ''} only %}
     {% include 'components/admin_user_modals.html.twig' only %}
+    <div id="user-editor">
+        {% if users|length %}
+            {% include 'components/admin_user_edit.html.twig' with {user: users|first} only %}
+        {% endif %}
+    </div>
 {% endblock %}
 {% block scripts %}
 <script src="users.js"></script>

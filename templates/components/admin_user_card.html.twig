@@ -1,0 +1,33 @@
+<article class="user-card" data-user="{{ user.id }}" data-enabled="{{ user.enabled }}" aria-labelledby="user-tab-{{ user.id }}">
+    <div class="user-card-actions" role="group" aria-label="{{ t('admin.user.header.actions') }}">
+        <button type="button" class="btn-toggle"
+            aria-label="{{ t(user.enabled ? 'admin.user.action.disable' : 'admin.user.action.enable') }} {{ user.id }}"
+            title="{{ t(user.lastAdmin ? 'admin.user.action.last_admin' : (user.self ? 'admin.user.action.self_disable' : (user.enabled ? 'admin.user.action.disable' : 'admin.user.action.enable'))) }}"
+            {% if user.self or user.lastAdmin %}disabled{% endif %}>
+            <i class="fa-solid {{ user.enabled ? 'fa-toggle-on' : 'fa-toggle-off' }}" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="btn-delete danger" aria-label="{{ t('common.action.delete') }} {{ user.id }}"
+            title="{{ t(user.lastAdmin ? 'admin.user.action.last_admin' : (user.self ? 'admin.user.action.self_delete' : 'common.action.delete')) }}"
+            {% if user.self or user.lastAdmin %}disabled{% endif %}>
+            <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="btn-edit" data-edit="edit-{{ user.id }}" aria-label="{{ t('admin.user.action.edit') }} {{ user.id }}" title="{{ t('admin.user.action.edit') }}">
+            <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+        </button>
+    </div>
+    <dl class="user-card-info">
+        <dt>{{ t('admin.user.header.email') }}</dt><dd>{{ user.email ?: '—' }}</dd>
+        <dt>{{ t('admin.user.header.password') }}</dt><dd>******</dd>
+        <dt>{{ t('admin.user.info.created') }}</dt><dd>{{ user.created }}</dd>
+        <dt>{{ t('admin.user.info.updated') }}</dt><dd>{{ user.updated }}</dd>
+        <dt>{{ t('admin.user.info.password_changed') }}</dt><dd>{{ user.passwordChanged }}</dd>
+        <dt>{{ t('admin.user.info.last_login') }}</dt><dd>{{ user.lastLogin }}</dd>
+        <dt>{{ t('admin.user.header.cookie_expiry') }}</dt><dd>{{ user.expiry }}</dd>
+        <dt>{{ t('admin.user.info.status') }}</dt><dd>{{ t(user.enabled ? 'admin.user.status.enabled' : 'admin.user.status.disabled') }}</dd>
+        <dt>{{ t('admin.user.header.frigaterole') }}</dt><dd>{{ t(user.roleAdmin ? 'common.role.admin' : 'common.role.viewer') }}</dd>
+        <dt>{{ t('admin.user.header.swa_admin') }}</dt><dd>{{ t(user.admin ? 'admin.user.value.yes' : 'admin.user.value.no') }}</dd>
+        <dt>{{ t('common.security.mfa') }}</dt><dd>{{ t(user.mfa ? 'admin.user.value.yes' : 'admin.user.value.no') }}{% if user.mfaError %}<span class="hint">{{ t('admin.user.mfa.invalid_data') }}</span>{% endif %}</dd>
+        <dt>{{ t('admin.user.header.allowed_apps') }}</dt><dd class="user-card-targets">{% if user.targetsValid %}{{ user.targets ?: '—' }}{% else %}{{ t('admin.user.targets.invalid_data') }}{% endif %}</dd>
+        <dt>{{ t('admin.passkey.title') }}</dt><dd><a href="passkeys.php?username={{ user.urlId }}">{{ t('admin.user.passkeys', {count: user.passkeyCount}) }}</a></dd>
+    </dl>
+</article>

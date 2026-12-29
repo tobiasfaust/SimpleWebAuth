@@ -40,19 +40,8 @@ td,th {
 table th {
     background:#eee;
 }
-span.email-view, span.expiry-view, span.pw-view { cursor: pointer; }
-.passkey-mfa > a { white-space: nowrap; }
-.passkey-mfa > label { display: block; margin-top: 6px; white-space: nowrap; }
-.allowed-targets { display: block; width: 100%; min-width: 180px; box-sizing: border-box; margin-bottom: 6px; }
 .passkey-item { margin-bottom: 14px; }
 .rename-passkey { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* dezentes Stift-Symbol neben dem Passwort */
-.pw-icon {
-    margin-left: 6px;
-    color: #999;
-    font-size: 12px;
-    vertical-align: middle;
-}
 button {
     padding:8px 12px;
     border:1px solid #ccc;
@@ -90,6 +79,42 @@ a.button-link:hover { background:#eee; text-decoration: none; }
 .flash.err { background: #fdecea; color: #8a1f17; border: 1px solid #f5c6cb; }
 
 .actions-bar { margin: 10px 0 20px; }
+.user-workspace { margin: 24px 20px 24px 0; }
+.user-tabs { display: flex; flex-direction: column; gap: 0 4px; position: relative; z-index: 1; margin-bottom: -1px; }
+.user-tab-row { display: grid; gap: 4px; box-sizing: border-box; }
+.user-tab-row.is-incomplete { display: flex; align-items: stretch; padding-left: var(--user-tab-offset, 0px); }
+.user-tab-row.is-incomplete .user-tab { flex: 0 0 auto; }
+.user-tab { --user-tab-background: #e1e4e8; box-sizing: border-box; min-width: 0; max-width: 100%; padding: 8px 14px; border: 1px solid #aab6c6; border-radius: 6px 6px 0 0; background: var(--user-tab-background); color: #555; overflow-wrap: anywhere; }
+.user-tab[aria-selected="true"] { --user-tab-background: #fafcff; color: #1f3b73; font-weight: bold; }
+.user-tab:hover { background: var(--user-tab-background); }
+.user-tab-row:last-child .user-tab { border-bottom-color: var(--user-tab-background); }
+.user-tabs-measure { position: absolute; visibility: hidden; display: flex; width: max-content; pointer-events: none; }
+.user-tabs-measure .user-tab { flex: none; max-width: none; }
+.user-tab:focus-visible { outline: 2px solid #0077cc; outline-offset: -3px; }
+.user-workspace[aria-busy="true"] { opacity: .65; }
+.user-card { position: relative; min-width: 0; border: 1px solid #aab6c6; border-radius: 6px; background: #fafcff; padding: 18px 30px 18px 18px; }
+.user-card-actions { position: absolute; top: 22px; right: -20px; display: flex; flex-direction: column; gap: 8px; }
+.user-card-actions button { width: 40px; height: 36px; padding: 6px; border-radius: 0 5px 5px 0; font-size: 17px; box-shadow: 2px 2px 4px rgba(0,0,0,.08); }
+.user-card-info, .user-edit-history { display: grid; grid-template-columns: minmax(100px, 45%) minmax(0, 1fr); gap: 8px 12px; margin: 12px 0 0; font-size: 13px; }
+.user-card-info dt, .user-edit-history dt { color: #555; font-weight: bold; }
+.user-card-info dd, .user-edit-history dd { margin: 0; overflow-wrap: anywhere; }
+.user-card-info .hint { display: block; }
+.user-card-targets { white-space: pre-line; }
+.user-edit-modal { padding: 16px; box-sizing: border-box; }
+.user-edit-form { max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
+.user-edit-form h3 { overflow-wrap: anywhere; }
+.user-edit-form input, .user-edit-form select, .user-edit-form textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+.user-edit-form input[readonly] { background: #f4f4f4; color: #555; }
+.user-edit-form .user-edit-checkbox { display: flex; align-items: center; gap: 8px; }
+.user-edit-form .user-edit-checkbox input { width: auto; }
+.user-password-mask { display: flex; gap: 8px; }
+.user-password-mask input { flex: 1; min-width: 0; }
+.user-password-fields[hidden], .user-password-mask[hidden] { display: none; }
+.user-edit-history { padding-top: 14px; border-top: 1px solid #ddd; }
+@media (max-width: 600px) {
+    .container { width: auto; margin: 12px; padding: 16px; }
+    .user-card-info { grid-template-columns: minmax(90px, 42%) minmax(0, 1fr); }
+}
 
 .modal {
     position:fixed;

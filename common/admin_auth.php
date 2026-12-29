@@ -43,3 +43,19 @@ function admin_csrf_token(string $scope): string {
     }
     return hash_hmac('sha256', $scope . ':' . $cookie, $secret);
 }
+
+function is_active_swa_admin(array $user): bool {
+    return ($user['swa_admin'] ?? false) === true && (int)($user['enabled'] ?? 1) === 1;
+}
+
+function active_swa_admin_count(): int {
+    $count = 0;
+    foreach (glob(USERS_DIR . '/*.json') as $path) {
+        $user = read_json($path);
+        if (!$user || ($user['id'] ?? null) !== basename($path, '.json')) {
+            throw new RuntimeException('Unable to read administrator state');
+        }
+        if (is_active_swa_admin($user)) $count++;
+    }
+    return $count;
+}

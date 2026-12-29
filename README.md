@@ -202,6 +202,56 @@ listen 127.0.0.1:8080
    Benutzer die SWA-Administratorrolle geben und dessen Anmeldung prüfen. Erst
    dann kann dieser Administrator den initialen Benutzer löschen.
 
+### Benutzerverwaltung
+
+Die Benutzerverwaltung zeigt eine gemeinsame umrandete Hauptkarte. Oben
+wird jeder Benutzer als Karteireiter angezeigt: Der aktive Reiter ist normal,
+inaktive Reiter sind grau. Bei Platzmangel werden weitere, nicht überlappende
+Reihen ohne vertikalen Zwischenraum gebildet. Jede Reihe nimmt so viele Reiter
+auf, wie anhand der tatsächlichen Namensbreiten einschließlich Innenabständen
+hineinpassen. Volle Reihen schließen links und rechts bündig mit der Hauptkarte
+ab. Jede zweite Reihe erhält nach Möglichkeit schmalere Endreiter für den
+Versatz; dafür werden weder Namen verkleinert noch Plätze freigehalten.
+Unvollständige Reihen behalten namensbreite Reiter.
+Die Reihe des ausgewählten Benutzers rückt direkt an die Hauptkarte. Auch ein
+zuvor oben liegender Reiter ist dadurch nach dem Auswählen mit seinem Inhalt
+verbunden, ohne Abstand oder Trennlinie. Die übrigen Reihen behalten ihre
+relative Reihenfolge. Eine unvollständige Reihe kann dabei oberhalb der aktiven
+Reihe stehen. Die Pfeiltasten folgen weiterhin der ursprünglichen
+Benutzerreihenfolge, unabhängig von der Position der aktiven Reihe.
+Reihen und Breiten werden beim Ändern der Fenstergröße sowie nach dem Nachladen
+neu berechnet.
+Ein einzelner überlanger Benutzername wird innerhalb seines Reiters umgebrochen,
+damit er auch auf kleinen Bildschirmen in die Hauptkarte passt.
+Die Reiter sind auch mit Pfeiltasten sowie Pos1/Ende
+bedienbar. Beim Wechsel werden aktuelle Informationen und der Bearbeitungsdialog
+per HTTP im Hintergrund geladen, ohne die ganze Seite neu zu laden.
+Die rechts herausragenden Symbole für Aktivieren/Deaktivieren, Löschen und
+Bearbeiten besitzen Hilfetexte und gelten ausschließlich für den aktiven
+Benutzer. Benutzerdaten, Zeitstempel sowie Passkey-Anzahl und -Link sind auf
+der Karte nur lesbar.
+
+Bearbeiten öffnet einen vertikal aufgebauten Dialog. E-Mail, Cookie-Laufzeit,
+Frigate-Rolle, Status, SWA-Administratorrolle, MFA und zugelassene Apps werden
+gemeinsam validiert und gespeichert. Benutzername und historische Zeitstempel
+bleiben unveränderlich. Das Passwort bleibt als `******` maskiert und wird nur
+nach Aktivierung über das Stiftsymbol geändert. Abbrechen verwirft die Eingaben.
+Passkeys werden ausschließlich über den Link auf der Hauptkarte verwaltet.
+Auch Anlegen, Speichern, Aktivieren/Deaktivieren und Löschen aktualisieren die
+Reiter und Hauptkarte ohne Seitenneuladen. Nach dem Anlegen wird der neue
+Benutzer ausgewählt, nach dem Löschen der erste verbleibende. Ladefehler werden
+mit einer Wiederholen-Schaltfläche angezeigt. Falls nach einer erfolgreichen
+Änderung das Nachladen fehlschlägt, bleiben die veralteten Aktionen bis zum
+erfolgreichen erneuten Laden gesperrt. Eine Änderung der eigenen MFA-Einstellung
+erfordert weiterhin eine erneute Anmeldung. Die Kommunikation dieser Seite
+verwendet HTTP-Anfragen, keinen zusätzlichen WebSocket-Dienst.
+
+Der letzte aktive SWA-Administrator darf weder gelöscht noch deaktiviert werden
+oder seine Administratorrolle verlieren. Die entsprechenden Bedienelemente sind
+deaktiviert; die API prüft diese Einschränkungen ebenfalls unter einer gemeinsamen
+Sperre. Der angemeldete Administrator kann sich weiterhin auch bei mehreren
+Administratoren nicht selbst löschen, deaktivieren oder seine Rolle entfernen.
+
 ### MFA mit Passkeys
 
 Ein SWA-Administrator öffnet bei einem Benutzer **Passkeys**, registriert dort

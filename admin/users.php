@@ -54,6 +54,43 @@ function ensure_user_json(string $usersDir, string $username): array {
     return $existing;
 }
 
+function set_user_mfa_enabled(array &$user, bool $enabled): bool {
+    $current = array_key_exists('mfa_enabled', $user) ? $user['mfa_enabled'] : false;
+    if (!is_bool($current)) throw new RuntimeException('Invalid MFA state');
+    if ($enabled) {
+        if (!mfa_credentials($user)) return false;
+        $config = webauthn_config();
+        webauthn_library($config['rp_id']);
+    }
+    if ($current !== $enabled) {
+        $user['auth_version'] = bin2hex(random_bytes(16));
+        $user['mfa_enabled'] = $enabled;
+    }
+    return true;
+}
+
+function last_user_logins(): array {
+    static $logins = null;
+    if ($logins !== null) return $logins;
+    $logins = [];
+    $files = glob(AUDIT_DIR . '/*.log');
+    rsort($files);
+    foreach ($files as $file) {
+        $lines = @file($file, FILE_IGNORE_NEW_LINES);
+        if ($lines === false) {
+            error_log('SimpleWebAuth: unable to read login audit file');
+            continue;
+        }
+        foreach (array_reverse($lines) as $line) {
+            if (!preg_match('/ LOGIN_GRANTED for user=([A-Za-z0-9._-]+) /', $line, $match)
+                || isset($logins[$match[1]])) continue;
+            $timestamp = strtotime(substr($line, 0, 25));
+            if ($timestamp !== false) $logins[$match[1]] = $timestamp;
+        }
+    }
+    return $logins;
+}
+
 // read_json, write_json, password_complexity_ok, audit are provided by common/utils.php
 
 // Aktionen (AJAX/POST)
@@ -69,7 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        if (in_array($action, ['create_user', 'set_swa_admin', 'delete_user', 'toggle_enabled'], true)) {
+        if (in_array($action, ['create_user', 'set_swa_admin', 'delete_user', 'toggle_enabled', 'update_user'], true)) {
             $adminLock = fopen(AUDIT_DIR . '/administrators.lock', 'c');
             if ($adminLock === false || !flock($adminLock, LOCK_EX)) {
                 error_log('SimpleWebAuth: unable to lock administrator state');
@@ -77,9 +114,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
             }
             $loggedUser = require_admin();
+            try {
+                $adminCount = active_swa_admin_count();
+            } catch (RuntimeException $e) {
+                error_log('SimpleWebAuth: unable to read administrator state: ' . $e->getMessage());
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
+            }
         }
         if (in_array($action, ['create_user', 'update_email', 'set_frigate_role', 'set_expiry', 'set_mfa', 'set_swa_admin',
-            'change_password', 'toggle_enabled', 'delete_user', 'get_user_info', 'set_allowed_targets'], true)) {
+            'change_password', 'toggle_enabled', 'delete_user', 'get_user_info', 'set_allowed_targets', 'update_user'], true)) {
             $requestedUser = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
             if (!preg_match('/^[A-Za-z0-9._-]+$/D', $requestedUser)) {
                 http_response_code(400);
@@ -93,6 +137,93 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 http_response_code(503);
                 echo json_encode(['ok' => false, 'error' => 'operation_failed']);
                 exit;
+            }
+        }
+
+        if ($action === 'update_user') {
+            $email = $_POST['email'] ?? null;
+            $seconds = $_POST['seconds'] ?? null;
+            $role = $_POST['role'] ?? null;
+            $enabled = $_POST['enabled'] ?? null;
+            $admin = $_POST['swa_admin'] ?? null;
+            $mfa = $_POST['mfa_enabled'] ?? null;
+            $targets = $_POST['targets'] ?? null;
+            if (!is_string($email) || (trim($email) !== '' && !filter_var(trim($email), FILTER_VALIDATE_EMAIL))) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_email']));
+            }
+            if (!is_string($seconds) || !ctype_digit($seconds) || (int)$seconds < 60 || (int)$seconds > 31536000) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_expiry']));
+            }
+            if (!in_array($role, ['viewer', 'admin'], true)
+                || !in_array($enabled, ['0', '1'], true) || !in_array($admin, ['0', '1'], true)
+                || !in_array($mfa, ['0', '1'], true)) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_settings']));
+            }
+            if (!is_string($targets)) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_targets']));
+            }
+            try {
+                $targets = normalize_targets($targets);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'invalid_targets']));
+            }
+            $password = null;
+            if (array_key_exists('password', $_POST) || array_key_exists('password2', $_POST)) {
+                $password = $_POST['password'] ?? null;
+                if (!is_string($password) || $password === '' || $password !== ($_POST['password2'] ?? null)) {
+                    http_response_code(400);
+                    exit(json_encode(['ok' => false, 'error' => 'password_mismatch']));
+                }
+                if (!password_complexity_ok($password)) {
+                    http_response_code(400);
+                    exit(json_encode(['ok' => false, 'error' => 'password_weak']));
+                }
+            }
+            $path = $usersDir . '/' . $requestedUser . '.json';
+            $user = read_json($path);
+            if (!$user || ($user['id'] ?? null) !== $requestedUser) {
+                http_response_code(404);
+                exit(json_encode(['ok' => false, 'error' => 'user_not_found']));
+            }
+            if (is_active_swa_admin($user) && $adminCount <= 1 && ($admin === '0' || $enabled === '0')) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'last_admin']));
+            }
+            if ($requestedUser === $loggedUser && ($admin === '0' || $enabled === '0')) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'cannot_modify_self']));
+            }
+            try {
+                $oldMfa = $user['mfa_enabled'] ?? false;
+                if (!set_user_mfa_enabled($user, $mfa === '1')) {
+                    http_response_code(400);
+                    exit(json_encode(['ok' => false, 'error' => 'passkey_required']));
+                }
+                $user['email'] = trim($email);
+                $user['cookie_exp_seconds'] = (int)$seconds;
+                $user['frigate_role'] = $role;
+                $user['enabled'] = (int)$enabled;
+                $user['swa_admin'] = $admin === '1';
+                $user['allowed_targets'] = $targets;
+                $user['updated_at'] = time();
+                if ($password !== null) {
+                    $hash = password_hash($password, PASSWORD_DEFAULT);
+                    if ($hash === false) throw new RuntimeException('Unable to hash password');
+                    $user['password_hash'] = $hash;
+                    $user['last_pw_generated_at'] = $user['updated_at'];
+                }
+                if (!write_json($path, $user)) throw new RuntimeException('Unable to save user');
+                audit($auditLog, 'ADMIN_USER_UPDATED by=' . $loggedUser . ' user=' . $requestedUser);
+                exit(json_encode(['ok' => true, 'reauthenticate' => $requestedUser === $loggedUser && $oldMfa !== ($mfa === '1')]));
+            } catch (RuntimeException | \lbuchs\WebAuthn\WebAuthnException $e) {
+                error_log('SimpleWebAuth: unable to update user: ' . $e->getMessage());
+                http_response_code(503);
+                exit(json_encode(['ok' => false, 'error' => 'operation_failed']));
             }
         }
 
@@ -150,21 +281,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             try {
                 if ($action === 'set_mfa') {
-                    $current = array_key_exists('mfa_enabled', $data) ? $data['mfa_enabled'] : false;
-                    if (!is_bool($current)) throw new RuntimeException('Invalid MFA state');
-                    if ($enabled === '1') {
-                        if (!mfa_credentials($data)) {
-                            http_response_code(400);
-                            exit(json_encode(['ok' => false, 'error' => 'passkey_required']));
-                        }
-                        $config = webauthn_config();
-                        webauthn_library($config['rp_id']);
-                    }
-                    if ($current !== ($enabled === '1')) {
-                        $data['auth_version'] = bin2hex(random_bytes(16));
-                        $data['mfa_enabled'] = $enabled === '1';
+                    if (!set_user_mfa_enabled($data, $enabled === '1')) {
+                        http_response_code(400);
+                        exit(json_encode(['ok' => false, 'error' => 'passkey_required']));
                     }
                 } else {
+                    if ($enabled === '0' && is_active_swa_admin($data) && $adminCount <= 1) {
+                        http_response_code(400);
+                        exit(json_encode(['ok' => false, 'error' => 'last_admin']));
+                    }
                     $data['swa_admin'] = $enabled === '1';
                 }
                 if (!write_json($jsonPath, $data)) throw new RuntimeException('Unable to save user security state');
@@ -326,6 +451,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $jsonPath = $usersDir . '/' . $username . '.json';
             $data = ensure_user_json($usersDir, $username);
+            if ($enabled === 0 && is_active_swa_admin($data) && $adminCount <= 1) {
+                http_response_code(400);
+                exit(json_encode(['ok' => false, 'error' => 'last_admin']));
+            }
             $data['enabled'] = $enabled;
             $data['updated_at'] = time();
             write_json($jsonPath, $data);
@@ -341,6 +470,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     exit(json_encode(['ok' => false, 'error' => 'cannot_delete_self']));
                 }
                 $jsonPath = $usersDir . '/' . $username . '.json';
+                if (is_active_swa_admin(read_json($jsonPath)) && $adminCount <= 1) {
+                    http_response_code(400);
+                    exit(json_encode(['ok' => false, 'error' => 'last_admin']));
+                }
                 $ok = true;
                 if (is_file($jsonPath)) $ok = $ok && unlink($jsonPath);
                 audit($auditLog, 'ADMIN_USER_DELETED user=' . $username);
@@ -351,24 +484,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'get_user_info') {
             $username = trim($_POST['username'] ?? '');
             $data = ensure_user_json($usersDir, $username);
-            // letzte Loginfreigabe aus Audit-Logs ermitteln
-            $lastLoginAudit = null;
-            $logDir = __DIR__ . '/../audit';
-            $files = glob($logDir . '/*.log');
-            rsort($files);
-            foreach ($files as $lf) {
-                $lines = @file($lf, FILE_IGNORE_NEW_LINES);
-                if (!$lines) continue;
-                for ($i = count($lines) - 1; $i >= 0; $i--) {
-                    $line = $lines[$i];
-                    if (strpos($line, ' LOGIN_GRANTED for user=' . $username . ' ') !== false) {
-                        $ts = substr($line, 0, 25);
-                        $t = strtotime($ts);
-                        if ($t) { $lastLoginAudit = $t; }
-                        break 2;
-                    }
-                }
-            }
+            $lastLoginAudit = last_user_logins()[$username] ?? null;
             echo json_encode([
                 'ok' => true,
                 'user' => $data['id'],
@@ -383,9 +499,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
 
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'unknown_action']);
-        exit;
+        if ($action !== 'get_users') {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => 'unknown_action']);
+            exit;
+        }
+        if (!is_string($_POST['username'] ?? '') || (($_POST['username'] ?? '') !== ''
+            && !preg_match('/^[A-Za-z0-9._-]+$/D', $_POST['username']))) {
+            http_response_code(400);
+            exit(json_encode(['ok' => false, 'error' => 'invalid_username']));
+        }
 }
 
 // Liste aller Nutzer basierend auf *.json
@@ -413,6 +536,10 @@ foreach ($jsonFiles as $jsonFile) {
 }
 
 $displayUsers = [];
+$adminCount = count(array_filter($users, 'is_active_swa_admin'));
+$logins = last_user_logins();
+$displayDate = static fn($timestamp): string => is_int($timestamp) && $timestamp > 0
+    ? date(current_language() === 'deu' ? 'd.m.Y H:i:s' : 'Y-m-d H:i:s', $timestamp) : '—';
 foreach ($users as $user) {
     $targets = array_key_exists('allowed_targets', $user) ? $user['allowed_targets'] : [];
     $targetsValid = is_array($targets) && array_values($targets) === $targets
@@ -426,6 +553,11 @@ foreach ($users as $user) {
         'roleViewer' => $role === 'viewer', 'roleAdmin' => $role === 'admin',
         'admin' => ($user['swa_admin'] ?? false) === true,
         'self' => $user['id'] === $loggedUser,
+        'lastAdmin' => is_active_swa_admin($user) && $adminCount <= 1,
+        'created' => $displayDate($user['created_at'] ?? null),
+        'updated' => $displayDate($user['updated_at'] ?? null),
+        'passwordChanged' => $displayDate($user['last_pw_generated_at'] ?? null),
+        'lastLogin' => $displayDate($logins[$user['id']] ?? null),
         'passkeyCount' => $user['_passkey_count'], 'mfa' => $user['_mfa_display'],
         'mfaError' => $user['_mfa_error'],
         'mfaDisabled' => (!$user['_passkey_count'] || $user['_mfa_error']) && !$user['_mfa_display'],
@@ -433,8 +565,27 @@ foreach ($users as $user) {
     ];
 }
 require_once __DIR__ . '/../common/templates.php';
+$selectedUser = $displayUsers[0] ?? null;
+if (($_POST['action'] ?? '') === 'get_users') {
+    foreach ($displayUsers as $user) {
+        if ($user['id'] === ($_POST['username'] ?? '')) {
+            $selectedUser = $user;
+            break;
+        }
+    }
+    header('Cache-Control: no-store');
+    exit(json_encode([
+        'ok' => true,
+        'selectedUser' => $selectedUser['id'] ?? '',
+        'tabsHtml' => template_html('components/admin_user_tabs.html.twig', [
+            'users' => $displayUsers, 'selectedUser' => $selectedUser,
+        ]),
+        'cardHtml' => $selectedUser ? template_html('components/admin_user_card.html.twig', ['user' => $selectedUser]) : '',
+        'editHtml' => $selectedUser ? template_html('components/admin_user_edit.html.twig', ['user' => $selectedUser]) : '',
+    ], JSON_THROW_ON_ERROR));
+}
 render_template('admin/users.html.twig', [
-    'loggedUser' => $loggedUser, 'users' => $displayUsers,
+    'loggedUser' => $loggedUser, 'users' => $displayUsers, 'selectedUser' => $selectedUser,
     'roleCsrf' => $roleCsrf, 'mfaCsrf' => $mfaCsrf,
     'adminCsrf' => $adminCsrf, 'usersCsrf' => $usersCsrf,
 ]);

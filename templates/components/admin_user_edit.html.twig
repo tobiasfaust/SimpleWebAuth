@@ -1,0 +1,51 @@
+<div id="edit-{{ user.id }}" class="modal user-edit-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-title-{{ user.id }}" aria-hidden="true">
+    <form class="modal-content user-edit-form" data-user="{{ user.id }}" method="post" action="">
+        <h3 id="edit-title-{{ user.id }}">{{ t('admin.user.edit.title', {username: user.id}) }}</h3>
+        <label for="edit-username-{{ user.id }}">{{ t('common.field.username') }}</label>
+        <input id="edit-username-{{ user.id }}" value="{{ user.id }}" readonly>
+        <label for="edit-email-{{ user.id }}">{{ t('common.field.email') }}</label>
+        <input id="edit-email-{{ user.id }}" name="email" type="email" value="{{ user.email }}">
+        <label for="edit-password-{{ user.id }}">{{ t('common.field.password') }}</label>
+        <div class="user-password-mask">
+            <input id="edit-password-{{ user.id }}" value="******" readonly>
+            <button type="button" class="edit-password" title="{{ t('admin.user.password.edit_hint') }}" aria-label="{{ t('admin.user.password.edit_hint') }}">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div class="user-password-fields" hidden>
+            <label for="edit-pw1-{{ user.id }}">{{ t('common.field.new_password') }}</label>
+            <input id="edit-pw1-{{ user.id }}" name="password" type="password" autocomplete="new-password" disabled>
+            <label for="edit-pw2-{{ user.id }}">{{ t('common.field.repeat_password') }}</label>
+            <input id="edit-pw2-{{ user.id }}" name="password2" type="password" autocomplete="new-password" disabled>
+            <p class="hint">{{ t('common.password.complexity_hint') }}</p>
+            <button type="button" class="cancel-password secondary">{{ t('common.action.cancel') }}</button>
+        </div>
+        <label for="edit-expiry-{{ user.id }}">{{ t('admin.user.header.cookie_expiry') }}</label>
+        <input id="edit-expiry-{{ user.id }}" name="seconds" type="number" min="60" max="31536000" step="1" value="{{ user.expiry }}" required>
+        <label for="edit-role-{{ user.id }}">{{ t('admin.user.header.frigaterole') }}</label>
+        <select id="edit-role-{{ user.id }}" name="role">
+            <option value="viewer"{% if user.roleViewer %} selected{% endif %}>{{ t('common.role.viewer') }}</option>
+            <option value="admin"{% if user.roleAdmin %} selected{% endif %}>{{ t('common.role.admin') }}</option>
+        </select>
+        <label class="user-edit-checkbox"><input name="enabled" type="checkbox"{% if user.enabled %} checked{% endif %}{% if user.self or user.lastAdmin %} disabled{% endif %}> {{ t('admin.user.status.enabled') }}</label>
+        <label class="user-edit-checkbox"><input name="swa_admin" type="checkbox"{% if user.admin %} checked{% endif %}{% if user.self or user.lastAdmin %} disabled{% endif %}> {{ t('common.role.swa_admin') }}</label>
+        {% if user.lastAdmin %}<p class="hint">{{ t('admin.user.action.last_admin') }}</p>{% endif %}
+        <label class="user-edit-checkbox"><input name="mfa_enabled" type="checkbox"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> {{ t('admin.user.mfa.enable') }}</label>
+        {% if user.mfaError %}<p class="hint">{{ t('admin.user.mfa.invalid_data') }}</p>{% endif %}
+        <label for="edit-targets-{{ user.id }}">{{ t('admin.user.header.allowed_apps') }}</label>
+        <textarea id="edit-targets-{{ user.id }}" name="targets" rows="4">{{ user.targets }}</textarea>
+        <p class="hint">{{ t('admin.user.targets_hint') }}</p>
+        {% if not user.targetsValid %}<p class="hint">{{ t('admin.user.targets.invalid_data') }}</p>{% endif %}
+        <dl class="user-edit-history">
+            <dt>{{ t('admin.user.info.created') }}</dt><dd>{{ user.created }}</dd>
+            <dt>{{ t('admin.user.info.updated') }}</dt><dd>{{ user.updated }}</dd>
+            <dt>{{ t('admin.user.info.password_changed') }}</dt><dd>{{ user.passwordChanged }}</dd>
+            <dt>{{ t('admin.user.info.last_login') }}</dt><dd>{{ user.lastLogin }}</dd>
+        </dl>
+        <p class="user-edit-hint hint" role="status" aria-live="polite"></p>
+        <div class="modal-actions">
+            <button type="submit" class="user-edit-save">{{ t('common.action.save') }}</button>
+            <button type="button" class="user-edit-cancel secondary">{{ t('common.action.cancel') }}</button>
+        </div>
+    </form>
+</div>

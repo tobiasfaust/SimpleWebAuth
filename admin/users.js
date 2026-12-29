@@ -1,310 +1,410 @@
-const {frigateRoleCsrf, mfaCsrf, adminCsrf, usersCsrf, currentAdmin} = document.getElementById('users-config').dataset;
+'use strict';
 
-function showToast(msg, ok=true) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'toast ' + (ok ? 'success' : 'error');
-    t.style.display = 'block';
-    setTimeout(() => { t.style.display = 'none'; }, 3000);
+const {usersCsrf} = document.getElementById('users-config').dataset;
+
+function showToast(message, ok = true) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.className = 'toast ' + (ok ? 'success' : 'error');
+    toast.style.display = 'block';
+    setTimeout(() => { toast.style.display = 'none'; }, 3000);
 }
 
-function post(action, body) {
-    const fd = new FormData();
-    fd.append('action', action);
-    if (!body || !Object.prototype.hasOwnProperty.call(body, 'csrf')) fd.append('csrf', usersCsrf);
-    Object.entries(body || {}).forEach(([k,v]) => fd.append(k, v));
-    const target = window.location.pathname; // immer zur aktuellen Seite posten (ohne Query)
-    return fetch(target, { method: 'POST', body: fd, credentials: 'same-origin' }).then(r => r.json());
+async function post(action, fields) {
+    const body = new FormData();
+    Object.entries({action, csrf: usersCsrf, ...fields}).forEach(([key, value]) => body.append(key, value));
+    const response = await fetch(location.pathname, {method: 'POST', body, credentials: 'same-origin'});
+    const result = await response.json();
+    if (!response.ok || !result.ok) {
+        const error = new Error('User operation failed');
+        error.code = result.error;
+        throw error;
+    }
+    return result;
 }
 
-document.querySelectorAll('.save-targets').forEach(button => {
-    button.addEventListener('click', async () => {
-        const row = button.closest('tr[data-user]');
-        const input = row.querySelector('.allowed-targets');
-        button.disabled = true;
-        try {
-            const result = await post('set_allowed_targets', {username: row.dataset.user, targets: input.value});
-            if (!result.ok) {
-                showToast(result.error === 'invalid_targets'
-                    ? swaI18n.text('admin.user.targets.invalid')
-                    : swaI18n.text('admin.user.targets.save_failed'), false);
-                return;
-            }
-            input.value = result.targets.join('\n');
-            showToast(swaI18n.text('admin.user.targets.saved'));
-        } catch (error) {
-            showToast(swaI18n.text('admin.user.targets.save_failed'), false);
-        } finally {
-            button.disabled = false;
+const workspace = document.querySelector('.user-workspace');
+const tabs = document.getElementById('user-tabs');
+const panel = document.getElementById('user-panel');
+let viewBusy = false;
+let loadingUser = false;
+let refreshBlocked = false;
+let retryUsername = '';
+let tabLayoutWidth = 0;
+
+function orderedUserTabs() {
+    return [...tabs.querySelectorAll('.user-tab')].sort((a, b) => Number(a.dataset.order) - Number(b.dataset.order));
+}
+
+function layoutUserTabs() {
+    const buttons = orderedUserTabs();
+    const width = tabs.getBoundingClientRect().width;
+    if (!buttons.length || width <= 0) return;
+    tabLayoutWidth = tabs.clientWidth;
+    const focused = tabs.contains(document.activeElement) ? document.activeElement : null;
+    const measure = document.createElement('div');
+    measure.className = 'user-tabs-measure';
+    measure.setAttribute('aria-hidden', 'true');
+    buttons.forEach(button => {
+        const clone = button.cloneNode(true);
+        clone.removeAttribute('id');
+        measure.append(clone);
+    });
+    workspace.append(measure);
+    const widths = [...measure.children].map(button => Math.min(width, button.getBoundingClientRect().width));
+    measure.remove();
+    const gap = parseFloat(getComputedStyle(tabs).columnGap);
+    const largestWidth = Math.max(...widths);
+    const rows = [];
+    let index = 0;
+    while (index < buttons.length) {
+        const start = index;
+        let usedWidth = widths[index++];
+        while (index < buttons.length && usedWidth + gap + widths[index] <= width) {
+            usedWidth += gap + widths[index++];
         }
+        rows.push({
+            buttons: buttons.slice(start, index), widths: widths.slice(start, index), usedWidth,
+            incomplete: index === buttons.length && usedWidth + gap + largestWidth <= width
+        });
+    }
+    const activeRow = rows.findIndex(row => row.buttons.some(button => button.getAttribute('aria-selected') === 'true'));
+    if (activeRow >= 0) rows.push(...rows.splice(activeRow, 1));
+    const fragment = document.createDocumentFragment();
+    rows.forEach((data, rowIndex) => {
+        const staggered = rowIndex % 2 === 1 && data.buttons.length > 1;
+        const row = document.createElement('div');
+        row.className = 'user-tab-row' + (data.incomplete ? ' is-incomplete' : (staggered ? ' is-staggered' : ''));
+        row.setAttribute('role', 'presentation');
+        row.style.gridTemplateColumns = data.widths.map((minimum, i) => {
+            const weight = !staggered ? 1 : data.buttons.length === 2 ? (i === 0 ? 1 : 3)
+                : (i === 0 || i === data.buttons.length - 1 ? 1 : 2);
+            return `minmax(${minimum}px, ${weight}fr)`;
+        }).join(' ');
+        const offset = data.incomplete && staggered
+            ? Math.min(width / rows[rowIndex - 1].buttons.length / 2, width - data.usedWidth) : 0;
+        row.style.setProperty('--user-tab-offset', offset + 'px');
+        row.append(...data.buttons);
+        fragment.append(row);
     });
-});
+    tabs.replaceChildren(fragment);
+    if (focused && !workspace.inert) focused.focus({preventScroll: true});
+}
 
-document.querySelectorAll('.mfa-enabled, .swa-admin').forEach(checkbox => {
-    checkbox.addEventListener('change', async () => {
-        const mfa = checkbox.classList.contains('mfa-enabled');
-        const username = checkbox.closest('tr[data-user]').getAttribute('data-user');
-        const enabled = checkbox.checked ? '1' : '0';
-        checkbox.disabled = true;
-        try {
-            const result = await post(mfa ? 'set_mfa' : 'set_swa_admin',
-                {username, enabled, csrf: mfa ? mfaCsrf : adminCsrf});
-            if (!result.ok) throw new Error('operation_failed');
-            if (mfa && username === currentAdmin) {
-                location.href = '/auth/check.php?return=%2Fauthadmin%2Fusers.php';
-                return;
-            }
-            showToast(swaI18n.text(mfa ? 'admin.user.mfa.saved' : 'admin.user.admin_role.saved'));
-        } catch (error) {
-            checkbox.checked = !checkbox.checked;
-            showToast(swaI18n.text('admin.user.settings.save_failed'), false);
-        } finally {
-            checkbox.disabled = false;
+layoutUserTabs();
+window.addEventListener('resize', layoutUserTabs);
+if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => {
+        if (tabs.clientWidth !== tabLayoutWidth) layoutUserTabs();
+    });
+    observer.observe(tabs);
+}
+
+function activeUsername() {
+    return panel.querySelector('.user-card')?.dataset.user || '';
+}
+
+function setViewBusy(busy) {
+    viewBusy = busy;
+    workspace.inert = busy;
+    workspace.setAttribute('aria-busy', String(busy));
+    document.getElementById('btnCreate').disabled = busy;
+}
+
+async function loadUser(username, afterChange = false) {
+    if (loadingUser) return;
+    loadingUser = true;
+    const focusTab = tabs.contains(document.activeElement) || afterChange || refreshBlocked;
+    const retry = document.getElementById('users-retry');
+    retry.disabled = true;
+    retryUsername = username;
+    refreshBlocked = afterChange || refreshBlocked;
+    setViewBusy(true);
+    try {
+        const result = await post('get_users', {username});
+        if (typeof result.selectedUser !== 'string'
+            || !['tabsHtml', 'cardHtml', 'editHtml'].every(key => typeof result[key] === 'string')) {
+            throw new Error('Invalid user view response');
         }
-    });
+        tabs.innerHTML = result.tabsHtml;
+        layoutUserTabs();
+        panel.innerHTML = result.cardHtml;
+        if (result.selectedUser) {
+            panel.setAttribute('aria-labelledby', 'user-tab-' + result.selectedUser);
+        } else {
+            panel.removeAttribute('aria-labelledby');
+            panel.textContent = swaI18n.text('admin.user.empty');
+        }
+        document.getElementById('user-editor').innerHTML = result.editHtml;
+        bindEditModal();
+        document.getElementById('users-load-error').hidden = true;
+        refreshBlocked = false;
+        if (focusTab) {
+            setViewBusy(false);
+            tabs.querySelector('[aria-selected="true"]')?.focus();
+        }
+    } catch (error) {
+        document.getElementById('users-load-error').hidden = false;
+        showToast(errorText(error, 'admin.user.load.failed'), false);
+    } finally {
+        loadingUser = false;
+        retry.disabled = false;
+        setViewBusy(refreshBlocked);
+    }
+}
+
+document.getElementById('users-retry').addEventListener('click', () => loadUser(retryUsername));
+tabs.addEventListener('click', event => {
+    const tab = event.target.closest('.user-tab');
+    if (tab && !viewBusy && tab.dataset.user !== activeUsername()) loadUser(tab.dataset.user);
+});
+tabs.addEventListener('keydown', event => {
+    const tab = event.target.closest('.user-tab');
+    if (!tab || viewBusy || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const buttons = orderedUserTabs();
+    const index = buttons.indexOf(tab);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+    if (buttons[next] !== tab) loadUser(buttons[next].dataset.user);
 });
 
-document.querySelectorAll('.frigate-role').forEach(select => {
-    let previous = select.value;
-    select.addEventListener('change', () => {
-        const role = select.value;
-        const username = select.closest('tr[data-user]').getAttribute('data-user');
-        select.disabled = true;
-        post('set_frigate_role', { username, role, csrf: frigateRoleCsrf }).then(resp => {
-            if (resp && resp.ok) {
-                previous = resp.role;
-                showToast(swaI18n.text('admin.user.frigate_role.saved'), true);
-            } else {
-                select.value = previous;
-                showToast(swaI18n.text('admin.user.frigate_role.save_failed'), false);
-            }
-        }).catch(() => {
-            select.value = previous;
-            showToast(swaI18n.text('admin.user.frigate_role.save_failed'), false);
-        }).finally(() => { select.disabled = false; });
-    });
-});
-
-// Email inline edit
-document.querySelectorAll('tr[data-user]').forEach(row => {
-    const username = row.getAttribute('data-user');
-    const view = row.querySelector('[data-role="email-view"]');
-    const edit = row.querySelector('[data-role="email-edit"]');
-    view.addEventListener('click', () => {
-        view.style.display = 'none';
-        edit.style.display = 'inline-block';
-        edit.focus();
-    });
-    const commit = () => {
-        const email = edit.value;
-        post('update_email', { username, email }).then(resp => {
-            if (resp.ok) {
-                view.textContent = email;
-            }
-            edit.style.display = 'none';
-            view.style.display = 'inline';
-        });
+function errorText(error, fallback) {
+    const keys = {
+        invalid_username: 'admin.user.create.invalid_username',
+        user_exists: 'admin.user.create.exists',
+        invalid_csrf: 'admin.user.create.invalid_request',
+        password_mismatch: 'admin.user.password.mismatch',
+        password_weak: 'admin.user.password.weak',
+        invalid_targets: 'admin.user.targets.invalid',
+        invalid_email: 'admin.user.edit.invalid_email',
+        invalid_expiry: 'admin.user.edit.invalid_expiry',
+        last_admin: 'admin.user.action.last_admin',
+        cannot_modify_self: 'admin.user.edit.cannot_modify_self',
+        cannot_delete_self: 'admin.user.action.self_delete',
+        cannot_disable_self: 'admin.user.action.self_disable',
+        passkey_required: 'admin.user.mfa.passkey_required'
     };
-    edit.addEventListener('blur', commit);
-    edit.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
-});
+    return swaI18n.text(keys[error.code] || fallback);
+}
 
-// Ablaufzeit inline edit (wie Email)
-document.querySelectorAll('tr[data-user]').forEach(row => {
-    const username = row.getAttribute('data-user');
-    const v = row.querySelector('[data-role="expiry-view"]');
-    const e = row.querySelector('[data-role="expiry-edit"]');
-    v.addEventListener('click', () => {
-        v.style.display = 'none';
-        e.style.display = 'inline-block';
-        e.focus();
+function passwordComplex(password) {
+    return [/[A-Z]/, /[a-z]/, /\d/, /[^A-Za-z0-9]/].filter(pattern => pattern.test(password)).length >= 3;
+}
+
+function setPasswordEditing(form, editing) {
+    form.querySelector('.user-password-mask').hidden = editing;
+    form.querySelector('.user-password-fields').hidden = !editing;
+    ['password', 'password2'].forEach(name => {
+        const input = form.elements.namedItem(name);
+        input.disabled = !editing;
+        input.required = editing;
+        if (!editing) input.value = '';
     });
-    const commitExp = () => {
-        const seconds = e.value;
-        post('set_expiry', { username, seconds }).then(resp => {
-            if (resp.ok) { v.textContent = resp.seconds; }
-            e.style.display = 'none';
-            v.style.display = 'inline';
-        });
-    };
-    e.addEventListener('blur', commitExp);
-    e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitExp(); });
-});
+    if (editing) form.elements.namedItem('password').focus();
+}
 
-// Cookie deaktivieren mit Bestätigungsdialog
-document.querySelectorAll('.btn-toggle').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const row = btn.closest('tr[data-user]');
-        const username = row.getAttribute('data-user');
-        const current = parseInt(row.getAttribute('data-enabled') || '1', 10);
-        const next = current ? 0 : 1;
-        document.getElementById('toggleUsername').value = username;
-        document.getElementById('toggleEnabled').value = String(next);
-        document.getElementById('toggleUserText').textContent = swaI18n.text(next ? 'admin.user.action.confirm_enable' : 'admin.user.action.confirm_disable', {username});
+let editTrigger = null;
+function closeEdit(modal) {
+    const form = modal.querySelector('form');
+    if (form.getAttribute('aria-busy') === 'true') return;
+    modal.style.display = 'none';
+    modal.setAttribute('aria-hidden', 'true');
+    form.reset();
+    setPasswordEditing(form, false);
+    form.querySelector('.user-edit-hint').textContent = '';
+    if (editTrigger) editTrigger.focus();
+}
+
+panel.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled || viewBusy) return;
+    const card = button.closest('.user-card');
+    if (button.classList.contains('btn-edit')) {
+        editTrigger = button;
+        const modal = document.getElementById(button.dataset.edit);
+        modal.style.display = 'flex';
+        modal.setAttribute('aria-hidden', 'false');
+        modal.querySelector('[name="email"]').focus();
+    } else if (button.classList.contains('btn-toggle')) {
+        const enabled = card.dataset.enabled === '1' ? '0' : '1';
+        document.getElementById('toggleUsername').value = card.dataset.user;
+        document.getElementById('toggleEnabled').value = enabled;
+        document.getElementById('toggleUserText').textContent = swaI18n.text(
+            enabled === '1' ? 'admin.user.action.confirm_enable' : 'admin.user.action.confirm_disable',
+            {username: card.dataset.user}
+        );
         document.getElementById('modalToggle').style.display = 'flex';
-    });
+    } else if (button.classList.contains('btn-delete')) {
+        document.getElementById('deleteUsername').value = card.dataset.user;
+        document.getElementById('deleteUserText').textContent = swaI18n.text('admin.user.action.confirm_delete', {username: card.dataset.user});
+        document.getElementById('modalDelete').style.display = 'flex';
+    }
 });
+
+function bindEditModal() {
+    const modal = document.querySelector('.user-edit-modal');
+    if (!modal) return;
+    const form = modal.querySelector('form');
+    form.querySelector('.edit-password').addEventListener('click', () => setPasswordEditing(form, true));
+    form.querySelector('.cancel-password').addEventListener('click', () => {
+        setPasswordEditing(form, false);
+        form.querySelector('.edit-password').focus();
+    });
+    form.querySelector('.user-edit-cancel').addEventListener('click', () => closeEdit(modal));
+    modal.addEventListener('click', event => {
+        if (event.target === modal) closeEdit(modal);
+    });
+    modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeEdit(modal);
+        }
+        if (event.key === 'Tab') {
+            const controls = [...form.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])')]
+                .filter(control => !control.closest('[hidden]'));
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        }
+    });
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (form.getAttribute('aria-busy') === 'true') return;
+        const hint = form.querySelector('.user-edit-hint');
+        const field = name => form.elements.namedItem(name);
+        const fields = {
+            username: form.dataset.user, email: field('email').value.trim(),
+            seconds: field('seconds').value, role: field('role').value,
+            enabled: field('enabled').checked ? '1' : '0',
+            swa_admin: field('swa_admin').checked ? '1' : '0',
+            mfa_enabled: field('mfa_enabled').checked ? '1' : '0',
+            targets: field('targets').value
+        };
+        if (!field('password').disabled) {
+            if (field('password').value !== field('password2').value) {
+                hint.textContent = swaI18n.text('admin.user.password.mismatch');
+                return;
+            }
+            if (!passwordComplex(field('password').value)) {
+                hint.textContent = swaI18n.text('admin.user.password.weak');
+                return;
+            }
+            fields.password = field('password').value;
+            fields.password2 = field('password2').value;
+        }
+        const save = form.querySelector('.user-edit-save');
+        save.disabled = true;
+        setViewBusy(true);
+        form.setAttribute('aria-busy', 'true');
+        hint.textContent = '';
+        try {
+            const result = await post('update_user', fields);
+            form.removeAttribute('aria-busy');
+            closeEdit(modal);
+            if (result.reauthenticate) {
+                location.href = '/auth/check.php?return=%2Fauthadmin%2Fusers.php';
+            } else {
+                await loadUser(fields.username, true);
+            }
+        } catch (error) {
+            hint.textContent = errorText(error, 'admin.user.edit.failed');
+        } finally {
+            form.removeAttribute('aria-busy');
+            save.disabled = false;
+            setViewBusy(refreshBlocked);
+        }
+    });
+}
+bindEditModal();
 document.getElementById('toggleCancel').addEventListener('click', () => {
     document.getElementById('modalToggle').style.display = 'none';
 });
-document.getElementById('toggleConfirm').addEventListener('click', () => {
-    const username = document.getElementById('toggleUsername').value;
-    const enabled = document.getElementById('toggleEnabled').value;
-    post('toggle_enabled', { username, enabled }).then(resp => {
-        document.getElementById('modalToggle').style.display = 'none';
-        if (resp && resp.ok) {
-            const row = document.querySelector('tr[data-user="' + username + '"]');
-            if (row) {
-                row.setAttribute('data-enabled', String(resp.enabled));
-                const btn = row.querySelector('.btn-toggle');
-                if (btn) btn.textContent = swaI18n.text(resp.enabled ? 'admin.user.action.disable' : 'admin.user.action.enable');
-            }
-            showToast(swaI18n.text(resp.enabled ? 'admin.user.action.enabled' : 'admin.user.action.disabled'), true);
-        } else {
-            showToast(swaI18n.text('admin.user.action.failed'), false);
-        }
-    });
-});
-
-// Info modal
-document.querySelectorAll('.btn-info').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const row = btn.closest('tr[data-user]');
-        const username = row.getAttribute('data-user');
-        post('get_user_info', { username }).then(data => {
-            if (!data || !data.ok) return;
-            const fragment = document.getElementById('infoTableTemplate').content.cloneNode(true);
-            const date = timestamp => timestamp ? new Date(timestamp * 1000).toLocaleString(swaI18n.locale) : '—';
-            const values = {
-                user: data.user,
-                email: data.email || '',
-                created_at: date(data.created_at),
-                updated_at: date(data.updated_at),
-                last_pw_generated_at: date(data.last_pw_generated_at),
-                cookie_exp_seconds: data.cookie_exp_seconds || 0,
-                enabled: swaI18n.text(data.enabled ? 'admin.user.status.enabled' : 'admin.user.status.disabled'),
-                last_login_audit: date(data.last_login_audit)
-            };
-            Object.entries(values).forEach(([field, value]) => {
-                fragment.querySelector(`[data-field="${field}"]`).textContent = value;
-            });
-            document.getElementById('infoContent').replaceChildren(fragment);
-            document.getElementById('modalInfo').style.display = 'flex';
+document.getElementById('toggleConfirm').addEventListener('click', async () => {
+    const button = document.getElementById('toggleConfirm');
+    button.disabled = true;
+    setViewBusy(true);
+    try {
+        await post('toggle_enabled', {
+            username: document.getElementById('toggleUsername').value,
+            enabled: document.getElementById('toggleEnabled').value
         });
-    });
-});
-document.getElementById('infoClose').addEventListener('click', () => {
-    document.getElementById('modalInfo').style.display = 'none';
+        await loadUser(document.getElementById('toggleUsername').value, true);
+    } catch (error) {
+        showToast(errorText(error, 'admin.user.action.failed'), false);
+    } finally {
+        button.disabled = false;
+        document.getElementById('modalToggle').style.display = 'none';
+        setViewBusy(refreshBlocked);
+    }
 });
 
-// Delete user
-document.querySelectorAll('.btn-delete').forEach(btn => {
-    btn.addEventListener('click', () => {
-        const row = btn.closest('tr[data-user]');
-        const username = row.getAttribute('data-user');
-        document.getElementById('deleteUsername').value = username;
-        document.getElementById('deleteUserText').textContent = swaI18n.text('admin.user.action.confirm_delete', {username});
-        document.getElementById('modalDelete').style.display = 'flex';
-    });
-});
 document.getElementById('deleteCancel').addEventListener('click', () => {
     document.getElementById('modalDelete').style.display = 'none';
 });
-document.getElementById('deleteConfirm').addEventListener('click', () => {
-    const username = document.getElementById('deleteUsername').value;
-    post('delete_user', { username }).then(resp => {
+document.getElementById('deleteConfirm').addEventListener('click', async () => {
+    const button = document.getElementById('deleteConfirm');
+    button.disabled = true;
+    setViewBusy(true);
+    try {
+        await post('delete_user', {username: document.getElementById('deleteUsername').value});
+        await loadUser('', true);
+    } catch (error) {
+        showToast(errorText(error, 'admin.user.action.failed'), false);
+    } finally {
+        button.disabled = false;
         document.getElementById('modalDelete').style.display = 'none';
-        if (resp.ok) location.reload();
-    });
+        setViewBusy(refreshBlocked);
+    }
 });
 
-// Create user
 document.getElementById('btnCreate').addEventListener('click', () => {
+    if (viewBusy) return;
     document.getElementById('modalCreate').style.display = 'flex';
+    document.getElementById('createUsername').focus();
 });
 document.getElementById('createCancel').addEventListener('click', () => {
     document.getElementById('modalCreate').style.display = 'none';
 });
-document.getElementById('userCreateForm').addEventListener('submit', event => {
+document.getElementById('userCreateForm').addEventListener('submit', async event => {
     event.preventDefault();
-    const username = document.getElementById('createUsername').value.trim();
-    const email = document.getElementById('createEmail').value.trim();
+    const hint = document.getElementById('createHint');
     const password = document.getElementById('createPw1').value;
     const password2 = document.getElementById('createPw2').value;
     if (password !== password2) {
-        document.getElementById('createHint').textContent = swaI18n.text('admin.user.password.mismatch');
+        hint.textContent = swaI18n.text('admin.user.password.mismatch');
         return;
     }
-    if (!pwComplex(password)) {
-        document.getElementById('createHint').textContent = swaI18n.text('admin.user.password.weak');
+    if (!passwordComplex(password)) {
+        hint.textContent = swaI18n.text('admin.user.password.weak');
         return;
     }
-    const swa_admin = document.getElementById('createAdmin').checked ? '1' : '0';
-    post('create_user', { username, email, password, password2, swa_admin }).then(resp => {
-        if (resp.ok) {
-            document.getElementById('modalCreate').style.display = 'none';
-            location.reload();
-        } else {
-            const errors = {
-                invalid_username: 'admin.user.create.invalid_username',
-                password_mismatch: 'admin.user.password.mismatch',
-                password_weak: 'admin.user.password.weak',
-                user_exists: 'admin.user.create.exists',
-                invalid_csrf: 'admin.user.create.invalid_request'
-            };
-            document.getElementById('createHint').textContent = swaI18n.text('admin.user.create.error', {
-                error: swaI18n.text(errors[resp.error] || 'admin.user.create.failed')
-            });
-        }
-    });
-});
-
-function pwComplex(pw) {
-    let groups = 0;
-    if (/[A-Z]/.test(pw)) groups++;
-    if (/[a-z]/.test(pw)) groups++;
-    if (/\d/.test(pw)) groups++;
-    if (/[^A-Za-z0-9]/.test(pw)) groups++;
-    return groups >= 3;
-}
-
-// Passwort inline ändern
-document.querySelectorAll('tr[data-user]').forEach(row => {
-    const username = row.getAttribute('data-user');
-    const view = row.querySelector('[data-role="pw-view"]');
-    const edit = row.querySelector('[data-role="pw-edit"]');
-    const saveBtn = edit ? edit.querySelector('.pw-save') : null;
-    const cancelBtn = edit ? edit.querySelector('.pw-cancel') : null;
-    const pw1 = edit ? edit.querySelector('.pw1') : null;
-    const pw2 = edit ? edit.querySelector('.pw2') : null;
-    if (view && edit && saveBtn && cancelBtn && pw1 && pw2) {
-        view.addEventListener('click', () => {
-            view.style.display = 'none';
-            edit.style.display = 'block';
-            pw1.focus();
+    const save = document.getElementById('createSave');
+    if (save.disabled) return;
+    save.disabled = true;
+    setViewBusy(true);
+    try {
+        const username = document.getElementById('createUsername').value.trim();
+        await post('create_user', {
+            username,
+            email: document.getElementById('createEmail').value.trim(), password, password2,
+            swa_admin: document.getElementById('createAdmin').checked ? '1' : '0'
         });
-        cancelBtn.addEventListener('click', () => {
-            edit.style.display = 'none';
-            view.style.display = 'inline';
-            pw1.value = '';
-            pw2.value = '';
-        });
-        saveBtn.addEventListener('click', () => {
-            const p1 = pw1.value;
-            const p2 = pw2.value;
-            if (p1 !== p2) { showToast(swaI18n.text('admin.user.password.mismatch'), false); return; }
-            if (!pwComplex(p1)) { showToast(swaI18n.text('admin.user.password.weak'), false); return; }
-            post('change_password', { username, password: p1, password2: p2 }).then(resp => {
-                if (resp && resp.ok) {
-                    showToast(swaI18n.text('admin.user.password.changed'), true);
-                    edit.style.display = 'none';
-                    view.style.display = 'inline';
-                    pw1.value = '';
-                    pw2.value = '';
-                } else {
-                    showToast(swaI18n.text('admin.user.password.change_failed'), false);
-                }
-            });
-        });
+        document.getElementById('modalCreate').style.display = 'none';
+        document.getElementById('userCreateForm').reset();
+        hint.textContent = '';
+        await loadUser(username, true);
+    } catch (error) {
+        hint.textContent = swaI18n.text('admin.user.create.error', {error: errorText(error, 'admin.user.create.failed')});
+    } finally {
+        save.disabled = false;
+        setViewBusy(refreshBlocked);
     }
 });

@@ -21,22 +21,3 @@
     <input type="hidden" id="toggleUsername">
     <input type="hidden" id="toggleEnabled">
 </div>
-<div id="modalInfo" class="modal" style="display:none;">
-    <div class="modal-content">
-        <h3>{{ t('admin.user.modal.info') }}</h3>
-        <div id="infoContent"></div>
-        <div class="modal-actions"><button id="infoClose" class="secondary">{{ t('common.action.close') }}</button></div>
-    </div>
-</div>
-<template id="infoTableTemplate">
-    <table class="kv">
-        <tr><th>{{ t('admin.user.info.username') }}</th><td data-field="user"></td></tr>
-        <tr><th>{{ t('admin.user.header.email') }}</th><td data-field="email"></td></tr>
-        <tr><th>{{ t('admin.user.info.created') }}</th><td data-field="created_at"></td></tr>
-        <tr><th>{{ t('admin.user.info.updated') }}</th><td data-field="updated_at"></td></tr>
-        <tr><th>{{ t('admin.user.info.password_changed') }}</th><td data-field="last_pw_generated_at"></td></tr>
-        <tr><th>{{ t('admin.user.header.cookie_expiry') }}</th><td data-field="cookie_exp_seconds"></td></tr>
-        <tr><th>{{ t('admin.user.info.status') }}</th><td data-field="enabled"></td></tr>
-        <tr><th>{{ t('admin.user.info.last_login') }}</th><td data-field="last_login_audit"></td></tr>
-    </table>
-</template>
