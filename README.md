@@ -5,6 +5,43 @@ Falls ein gültiges Authentifizierungs-cookie vorliegt wird man transparent zur 
 <br>
 Voraussetzungen ist der Betrieb und Konfiguration eines eigenen Apache2 Webservers.
 
+## Überblick
+
+<table>
+  <tr>
+    <th>Funktion</th>
+    <th>Ansicht</th>
+  </tr>
+  <tr>
+    <td width="50%"><strong>Anmeldung</strong><br>Benutzer melden sich mit Benutzername und Passwort an. Über „Passwort vergessen?“ kann das Passwort zurückgesetzt werden, sofern für das Konto verfügbar; die Sprache lässt sich oben rechts auswählen.</td>
+    <td width="50%"><img src="screenshots/login.png" alt="Anmeldung mit Benutzername und Passwort"></td>
+  </tr>
+  <tr>
+    <td><strong>Passkey bestätigen</strong><br>Wenn für den Benutzer MFA mit Passkey aktiviert ist, wird die Anmeldung zusätzlich mit einem registrierten Passkey bestätigt. Das Beispiel zeigt die Meldung nach einer abgebrochenen Passkey-Anmeldung.</td>
+    <td><img src="screenshots/login_passkey.png" alt="Passkey-Bestätigung mit Meldung einer abgebrochenen Anmeldung"></td>
+  </tr>
+  <tr>
+    <td><strong>Admin-Dashboard</strong><br>Das Dashboard ist der Einstieg in die Administration und führt zur Benutzerverwaltung, zum Audit-Log und zu den Einstellungen.</td>
+    <td><img src="screenshots/dashboard.png" alt="Admin-Dashboard mit Links zur Benutzerverwaltung, zum Audit-Log und zu den Einstellungen"></td>
+  </tr>
+  <tr>
+    <td><strong>Benutzerverwaltung</strong><br>Hier werden Benutzer angelegt und ihre Kontodaten, Rollen, MFA-Einstellungen, zugelassenen Apps und registrierten Passkeys angezeigt. Bestehende Konten können bearbeitet werden.</td>
+    <td><img src="screenshots/userverwaltung.png" alt="Benutzerverwaltung mit Kontodaten und Passkeys"></td>
+  </tr>
+  <tr>
+    <td><strong>Benutzer bearbeiten</strong><br>Im Bearbeitungsdialog lassen sich unter anderem E-Mail-Adresse, Passwort, Cookie-Laufzeit, Rollen, MFA und zugelassene Anwendungen verwalten. Der letzte aktive SWA-Administrator ist vor Deaktivierung und Entzug der Administratorrolle geschützt.</td>
+    <td><img src="screenshots/benutzer_bearbeiten.png" alt="Dialog zum Bearbeiten eines Benutzers"></td>
+  </tr>
+  <tr>
+    <td><strong>Einstellungen</strong><br>Hier werden die SMTP-Verbindung und der Composer-Autoload-Pfad konfiguriert. Eine Test-E-Mail prüft die gespeicherten SMTP-Einstellungen.</td>
+    <td><img src="screenshots/einstellungen.png" alt="Einstellungen für E-Mail und Composer sowie Versand einer Test-E-Mail"></td>
+  </tr>
+  <tr>
+    <td><strong>Audit-Log</strong><br>Das Audit-Log zeigt protokollierte Ereignisse nach Tagen, beispielsweise erfolgreiche Anmeldungen und verweigerte Zugriffe.</td>
+    <td><img src="screenshots/audit_log.png" alt="Audit-Log mit nach Tagen auswählbaren Ereignissen"></td>
+  </tr>
+</table>
+
 ## Installation
 
 1. git clonen:
