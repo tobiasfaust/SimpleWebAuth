@@ -124,12 +124,15 @@ die Dateien im bereits vorhandenen Volume nicht.
 ### Bestehende Konfiguration verschieben
 
 Vor der Aktualisierung Apache stoppen und `users/`, `secret.key` und
-`settings.json` vertraulich sichern. Wenn `config/` noch nicht existiert,
-die bestehenden Daten einmalig verschieben:
+`settings.json` vertraulich sichern. Die bestehenden Daten einmalig
+verschieben, sofern die jeweiligen Ziele in `config/` noch nicht existieren:
 
 ```sh
 cd /var/www/SimpleWebAuth
-test ! -e config && test -d users && test -f secret.key && test -f settings.json \
+test ! -e config/users && test ! -L config/users \
+  && test ! -e config/secret.key && test ! -L config/secret.key \
+  && test ! -e config/settings.json && test ! -L config/settings.json \
+  && test -d users && test -f secret.key && test -f settings.json \
   || { echo "Migration abgebrochen: Quelldaten oder Ziel prüfen" >&2; exit 1; }
 install -d -o www-data -g www-data -m 700 config
 mv users secret.key settings.json config/
@@ -141,9 +144,10 @@ Prüfung der Installation über die Administration neu anlegen. Den
 Webserver-Benutzer und die Rechte gegebenenfalls an die Installation anpassen.
 Danach Apache starten und Anmeldung sowie Administration prüfen.
 
-`config/` enthält vertrauliche Benutzerdaten und Einstellungen und ist von Git
-ausgeschlossen. Der Zugriff ist auf den Webserver und Administratoren zu
-beschränken; Backups müssen vertraulich behandelt werden. Das Verzeichnis muss
+`config/` enthält vertrauliche Benutzerdaten und Einstellungen. Abgesehen von
+der README ist der Inhalt von Git ausgeschlossen. Der Zugriff ist auf den
+Webserver und Administratoren zu beschränken; Backups müssen vertraulich
+behandelt werden. Das Verzeichnis muss
 außerhalb des öffentlichen Webverzeichnisses bleiben. Ein Docker-Mount
 verdeckt den bisherigen Verzeichnisinhalt: Vorher alle Daten sichern und den
 Inhalt des neuen Volumes samt Berechtigungen überprüfen. Tokens und Audit-Daten
