@@ -1,6 +1,7 @@
 {% if user %}
 <div class="welcome">
-    <a href="{{ logoutHref }}" class="logout-link" title="Logout"><i class="fa-solid fa-arrow-right-from-bracket logout-icon" aria-hidden="true"></i></a>
-    | Willkommen {{ user }}
+    {% include 'components/language_picker.html.twig' %}
+    <a href="{{ logoutHref }}" class="logout-link" title="{{ t('common.action.logout') }}"><i class="fa-solid fa-arrow-right-from-bracket logout-icon" aria-hidden="true"></i></a>
+    <span>{{ t('admin.welcome.user', {user: user}) }}</span>
 </div>
 {% endif %}

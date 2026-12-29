@@ -16,10 +16,10 @@ document.getElementById('register').addEventListener('click', async () => {
         location.reload();
     } catch (error) {
         if (error.name === 'NotAllowedError') {
-            message.textContent = 'Registrierung nicht abgeschlossen. Bitte erneut versuchen.'
-                + (error.message ? ' Browsermeldung: ' + error.message : '');
+            message.textContent = swaI18n.text('admin.passkey.action.registration_incomplete')
+                + (error.message ? swaI18n.text('admin.passkey.action.browser_message', {message: error.message}) : '');
         } else {
-            message.textContent = 'Passkey konnte nicht hinzugefügt werden.';
+            message.textContent = swaI18n.text('admin.passkey.action.add_failed');
         }
     }
 });
@@ -29,15 +29,15 @@ document.querySelectorAll('.rename-passkey').forEach(form => form.addEventListen
         await post('rename', {id: form.dataset.id, name: form.querySelector('input').value});
         location.reload();
     } catch (error) {
-        document.getElementById('message').textContent = 'Der Passkey-Name konnte nicht gespeichert werden.';
+        document.getElementById('message').textContent = swaI18n.text('admin.passkey.action.rename_failed');
     }
 }));
 document.querySelectorAll('.remove').forEach(button => button.addEventListener('click', async () => {
-    if (!confirm('Diesen Passkey entfernen?')) return;
+    if (!confirm(swaI18n.text('admin.passkey.action.confirm_remove'))) return;
     try {
         await post('remove', {id: button.dataset.id});
         location.reload();
     } catch (error) {
-        document.getElementById('message').textContent = 'Passkey konnte nicht entfernt werden. Bei aktivem MFA muss mindestens ein Passkey erhalten bleiben.';
+        document.getElementById('message').textContent = swaI18n.text('admin.passkey.action.remove_failed');
     }
 }));

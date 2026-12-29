@@ -2,15 +2,15 @@
     <td>{{ user.id }}</td>
     <td>
         <span class="pw-view" data-role="pw-view">**********
-            <span class="pw-icon" aria-hidden="true" title="Passwort ändern Hinweis">✎</span>
+            <span class="pw-icon" aria-hidden="true" title="{{ t('admin.user.password.edit_hint') }}">✎</span>
         </span>
         <div class="pw-edit" data-role="pw-edit" style="display:none;">
-            <div class="input-group"><input type="password" class="pw1" placeholder="Neues Passwort"></div>
-            <div class="input-group"><input type="password" class="pw2" placeholder="Passwort wiederholen"></div>
-            <div class="hint pw-hint">Mindestens 3 Gruppen: Großbuchstaben, Kleinbuchstaben, Zahlen, Sonderzeichen.</div>
+            <div class="input-group"><input type="password" class="pw1" placeholder="{{ t('common.field.new_password') }}"></div>
+            <div class="input-group"><input type="password" class="pw2" placeholder="{{ t('common.field.repeat_password') }}"></div>
+            <div class="hint pw-hint">{{ t('common.password.complexity_hint') }}</div>
             <div class="modal-actions">
-                <button type="button" class="pw-save">Speichern</button>
-                <button type="button" class="pw-cancel secondary">Abbrechen</button>
+                <button type="button" class="pw-save">{{ t('common.action.save') }}</button>
+                <button type="button" class="pw-cancel secondary">{{ t('common.action.cancel') }}</button>
             </div>
         </div>
     </td>
@@ -23,27 +23,27 @@
         <input class="expiry-edit" data-role="expiry-edit" type="number" min="60" max="31536000" step="60" value="{{ user.expiry }}" style="display:none;">
     </td>
     <td>
-        <select class="frigate-role" aria-label="Frigate-Rolle">
-            <option value="viewer"{% if user.roleViewer %} selected{% endif %}>Viewer</option>
-            <option value="admin"{% if user.roleAdmin %} selected{% endif %}>Admin</option>
+        <select class="frigate-role" aria-label="{{ t('admin.user.header.frigaterole') }}">
+            <option value="viewer"{% if user.roleViewer %} selected{% endif %}>{{ t('common.role.viewer') }}</option>
+            <option value="admin"{% if user.roleAdmin %} selected{% endif %}>{{ t('common.role.admin') }}</option>
         </select>
     </td>
     <td>
-        <input type="checkbox" class="swa-admin" aria-label="SWA-Administrator"{% if user.admin %} checked{% endif %}{% if user.self %} disabled{% endif %}>
+        <input type="checkbox" class="swa-admin" aria-label="{{ t('common.role.swa_admin') }}"{% if user.admin %} checked{% endif %}{% if user.self %} disabled{% endif %}>
     </td>
     <td class="passkey-mfa">
-        <a href="passkeys.php?username={{ user.urlId }}">Passkeys ({{ user.passkeyCount }})</a>
-        <label><input type="checkbox" class="mfa-enabled" aria-label="MFA aktivieren"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> MFA</label>
-        {% if user.mfaError %}<span class="hint">MFA-Daten fehlerhaft.</span>{% endif %}
+        <a href="passkeys.php?username={{ user.urlId }}">{{ t('admin.user.passkeys', {count: user.passkeyCount}) }}</a>
+        <label><input type="checkbox" class="mfa-enabled" aria-label="{{ t('admin.user.mfa.enable') }}"{% if user.mfa %} checked{% endif %}{% if user.mfaDisabled %} disabled{% endif %}> {{ t('common.security.mfa') }}</label>
+        {% if user.mfaError %}<span class="hint">{{ t('admin.user.mfa.invalid_data') }}</span>{% endif %}
     </td>
     <td>
-        {% if not user.targetsValid %}<span class="hint">Fehlerhafte Freigaben bitte ersetzen.</span>{% endif %}
-        <textarea class="allowed-targets" rows="3" aria-label="Zugelassene Apps">{{ user.targets }}</textarea>
-        <button type="button" class="save-targets">Speichern</button>
+        {% if not user.targetsValid %}<span class="hint">{{ t('admin.user.targets.invalid_data') }}</span>{% endif %}
+        <textarea class="allowed-targets" rows="3" aria-label="{{ t('admin.user.header.allowed_apps') }}">{{ user.targets }}</textarea>
+        <button type="button" class="save-targets">{{ t('common.action.save') }}</button>
     </td>
     <td>
-        <button class="btn-toggle"{% if user.self %} disabled title="Der eigene Benutzer kann nicht deaktiviert werden."{% endif %}>{% if user.enabled %}Deaktivieren{% else %}Aktivieren{% endif %}</button>
-        <button class="btn-info">Info</button>
-        <button class="btn-delete danger"{% if user.self %} disabled title="Der eigene Benutzer kann nicht gelöscht werden."{% endif %}>Löschen</button>
+        <button class="btn-toggle"{% if user.self %} disabled title="{{ t('admin.user.action.self_disable') }}"{% endif %}>{{ t(user.enabled ? 'admin.user.action.disable' : 'admin.user.action.enable') }}</button>
+        <button class="btn-info">{{ t('common.action.info') }}</button>
+        <button class="btn-delete danger"{% if user.self %} disabled title="{{ t('admin.user.action.self_delete') }}"{% endif %}>{{ t('common.action.delete') }}</button>
     </td>
 </tr>

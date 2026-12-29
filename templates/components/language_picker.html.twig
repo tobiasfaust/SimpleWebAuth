@@ -1,0 +1,18 @@
+<details class="language-picker">
+    <summary aria-label="{{ t('common.language.choose') }}" title="{{ t('common.language.choose') }}">
+        <img src="/auth/flags/{{ language.flag }}.svg" alt="">
+        <span>{{ language.iso }}</span>
+    </summary>
+    <ul aria-label="{{ t('common.language.available') }}">
+        {% for option in languages %}
+        <li>
+            <form method="post" action="/auth/language.php">
+                <input type="hidden" name="return" value="{{ languageReturn }}">
+                <button type="submit" name="language" value="{{ option.code }}"{% if option.code == language.code %} aria-current="true"{% endif %}>
+                    <img src="/auth/flags/{{ option.flag }}.svg" alt=""><span>{{ option.iso }}</span>
+                </button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</details>

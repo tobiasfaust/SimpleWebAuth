@@ -26,14 +26,14 @@ document.querySelectorAll('.save-targets').forEach(button => {
             const result = await post('set_allowed_targets', {username: row.dataset.user, targets: input.value});
             if (!result.ok) {
                 showToast(result.error === 'invalid_targets'
-                    ? 'Ungültiges Ziel. Bitte Domain und Pfad pro Zeile angeben.'
-                    : 'Freigaben konnten nicht gespeichert werden.', false);
+                    ? swaI18n.text('admin.user.targets.invalid')
+                    : swaI18n.text('admin.user.targets.save_failed'), false);
                 return;
             }
             input.value = result.targets.join('\n');
-            showToast('Freigaben gespeichert.');
+            showToast(swaI18n.text('admin.user.targets.saved'));
         } catch (error) {
-            showToast('Freigaben konnten nicht gespeichert werden.', false);
+            showToast(swaI18n.text('admin.user.targets.save_failed'), false);
         } finally {
             button.disabled = false;
         }
@@ -54,10 +54,10 @@ document.querySelectorAll('.mfa-enabled, .swa-admin').forEach(checkbox => {
                 location.href = '/auth/check.php?return=%2Fauthadmin%2Fusers.php';
                 return;
             }
-            showToast(mfa ? 'MFA-Einstellung gespeichert.' : 'Administratorrolle gespeichert.');
+            showToast(swaI18n.text(mfa ? 'admin.user.mfa.saved' : 'admin.user.admin_role.saved'));
         } catch (error) {
             checkbox.checked = !checkbox.checked;
-            showToast('Einstellung konnte nicht gespeichert werden.', false);
+            showToast(swaI18n.text('admin.user.settings.save_failed'), false);
         } finally {
             checkbox.disabled = false;
         }
@@ -73,14 +73,14 @@ document.querySelectorAll('.frigate-role').forEach(select => {
         post('set_frigate_role', { username, role, csrf: frigateRoleCsrf }).then(resp => {
             if (resp && resp.ok) {
                 previous = resp.role;
-                showToast('Frigate-Rolle gespeichert.', true);
+                showToast(swaI18n.text('admin.user.frigate_role.saved'), true);
             } else {
                 select.value = previous;
-                showToast('Frigate-Rolle konnte nicht gespeichert werden.', false);
+                showToast(swaI18n.text('admin.user.frigate_role.save_failed'), false);
             }
         }).catch(() => {
             select.value = previous;
-            showToast('Frigate-Rolle konnte nicht gespeichert werden.', false);
+            showToast(swaI18n.text('admin.user.frigate_role.save_failed'), false);
         }).finally(() => { select.disabled = false; });
     });
 });
@@ -140,7 +140,7 @@ document.querySelectorAll('.btn-toggle').forEach(btn => {
         const next = current ? 0 : 1;
         document.getElementById('toggleUsername').value = username;
         document.getElementById('toggleEnabled').value = String(next);
-        document.getElementById('toggleUserText').textContent = (next ? 'Benutzer ' + username + ' aktivieren?' : 'Benutzer ' + username + ' deaktivieren?');
+        document.getElementById('toggleUserText').textContent = swaI18n.text(next ? 'admin.user.action.confirm_enable' : 'admin.user.action.confirm_disable', {username});
         document.getElementById('modalToggle').style.display = 'flex';
     });
 });
@@ -157,11 +157,11 @@ document.getElementById('toggleConfirm').addEventListener('click', () => {
             if (row) {
                 row.setAttribute('data-enabled', String(resp.enabled));
                 const btn = row.querySelector('.btn-toggle');
-                if (btn) btn.textContent = resp.enabled ? 'Deaktivieren' : 'Aktivieren';
+                if (btn) btn.textContent = swaI18n.text(resp.enabled ? 'admin.user.action.disable' : 'admin.user.action.enable');
             }
-            showToast(resp.enabled ? 'Benutzer aktiviert.' : 'Benutzer deaktiviert.', true);
+            showToast(swaI18n.text(resp.enabled ? 'admin.user.action.enabled' : 'admin.user.action.disabled'), true);
         } else {
-            showToast('Aktion fehlgeschlagen.', false);
+            showToast(swaI18n.text('admin.user.action.failed'), false);
         }
     });
 });
@@ -174,7 +174,7 @@ document.querySelectorAll('.btn-info').forEach(btn => {
         post('get_user_info', { username }).then(data => {
             if (!data || !data.ok) return;
             const fragment = document.getElementById('infoTableTemplate').content.cloneNode(true);
-            const date = timestamp => timestamp ? new Date(timestamp * 1000).toLocaleString() : '—';
+            const date = timestamp => timestamp ? new Date(timestamp * 1000).toLocaleString(swaI18n.locale) : '—';
             const values = {
                 user: data.user,
                 email: data.email || '',
@@ -182,7 +182,7 @@ document.querySelectorAll('.btn-info').forEach(btn => {
                 updated_at: date(data.updated_at),
                 last_pw_generated_at: date(data.last_pw_generated_at),
                 cookie_exp_seconds: data.cookie_exp_seconds || 0,
-                enabled: data.enabled ? 'Aktiviert' : 'Deaktiviert',
+                enabled: swaI18n.text(data.enabled ? 'admin.user.status.enabled' : 'admin.user.status.disabled'),
                 last_login_audit: date(data.last_login_audit)
             };
             Object.entries(values).forEach(([field, value]) => {
@@ -203,7 +203,7 @@ document.querySelectorAll('.btn-delete').forEach(btn => {
         const row = btn.closest('tr[data-user]');
         const username = row.getAttribute('data-user');
         document.getElementById('deleteUsername').value = username;
-        document.getElementById('deleteUserText').textContent = 'Benutzer ' + username + ' wirklich löschen?';
+        document.getElementById('deleteUserText').textContent = swaI18n.text('admin.user.action.confirm_delete', {username});
         document.getElementById('modalDelete').style.display = 'flex';
     });
 });
@@ -232,11 +232,11 @@ document.getElementById('userCreateForm').addEventListener('submit', event => {
     const password = document.getElementById('createPw1').value;
     const password2 = document.getElementById('createPw2').value;
     if (password !== password2) {
-        document.getElementById('createHint').textContent = 'Passwörter stimmen nicht überein.';
+        document.getElementById('createHint').textContent = swaI18n.text('admin.user.password.mismatch');
         return;
     }
     if (!pwComplex(password)) {
-        document.getElementById('createHint').textContent = 'Passwort ist zu schwach (mind. 3 Gruppen).';
+        document.getElementById('createHint').textContent = swaI18n.text('admin.user.password.weak');
         return;
     }
     const swa_admin = document.getElementById('createAdmin').checked ? '1' : '0';
@@ -245,7 +245,16 @@ document.getElementById('userCreateForm').addEventListener('submit', event => {
             document.getElementById('modalCreate').style.display = 'none';
             location.reload();
         } else {
-            document.getElementById('createHint').textContent = 'Fehler: ' + (resp.error || 'unbekannt');
+            const errors = {
+                invalid_username: 'admin.user.create.invalid_username',
+                password_mismatch: 'admin.user.password.mismatch',
+                password_weak: 'admin.user.password.weak',
+                user_exists: 'admin.user.create.exists',
+                invalid_csrf: 'admin.user.create.invalid_request'
+            };
+            document.getElementById('createHint').textContent = swaI18n.text('admin.user.create.error', {
+                error: swaI18n.text(errors[resp.error] || 'admin.user.create.failed')
+            });
         }
     });
 });
@@ -283,17 +292,17 @@ document.querySelectorAll('tr[data-user]').forEach(row => {
         saveBtn.addEventListener('click', () => {
             const p1 = pw1.value;
             const p2 = pw2.value;
-            if (p1 !== p2) { showToast('Passwörter stimmen nicht überein.', false); return; }
-            if (!pwComplex(p1)) { showToast('Passwort ist zu schwach (mind. 3 Gruppen).', false); return; }
+            if (p1 !== p2) { showToast(swaI18n.text('admin.user.password.mismatch'), false); return; }
+            if (!pwComplex(p1)) { showToast(swaI18n.text('admin.user.password.weak'), false); return; }
             post('change_password', { username, password: p1, password2: p2 }).then(resp => {
                 if (resp && resp.ok) {
-                    showToast('Passwort geändert.', true);
+                    showToast(swaI18n.text('admin.user.password.changed'), true);
                     edit.style.display = 'none';
                     view.style.display = 'inline';
                     pw1.value = '';
                     pw2.value = '';
                 } else {
-                    showToast('Fehler beim Ändern.', false);
+                    showToast(swaI18n.text('admin.user.password.change_failed'), false);
                 }
             });
         });

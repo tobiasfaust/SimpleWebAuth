@@ -1,15 +1,15 @@
 {% extends 'layouts/admin.html.twig' %}
-{% block title %}Passkeys{% endblock %}
+{% block title %}{{ t('admin.passkey.title') }}{% endblock %}
 {% block content %}
 <div id="passkey-config" data-username="{{ username }}" data-csrf="{{ csrf }}">
-    <h1>Passkeys: {{ username }}</h1>
-    <p>Die Registrierung wird auf dem Gerät des Benutzers bestätigt.</p>
+    <h1>{{ t('admin.passkey.heading', {username: username}) }}</h1>
+    <p>{{ t('admin.passkey.description') }}</p>
     {% include 'components/admin_passkey_list.html.twig' with {credentials: credentials} only %}
-    <label for="new-passkey-name">Name für neuen Passkey (optional)</label>
+    <label for="new-passkey-name">{{ t('admin.passkey.new_name') }}</label>
     <input type="text" id="new-passkey-name" maxlength="80" placeholder="{{ defaultName }}">
-    <button type="button" id="register">Passkey hinzufügen</button>
+    <button type="button" id="register">{{ t('admin.passkey.add') }}</button>
     <p id="message" role="status"></p>
-    <p><a href="users.php">Zurück zur Benutzerverwaltung</a></p>
+    <p><a href="users.php">{{ t('admin.user.back') }}</a></p>
 </div>
 {% endblock %}
 {% block scripts %}

@@ -15,17 +15,21 @@ function passkey_name($value): string {
 
 function displayed_passkey_name(array $credential, int $index): string {
     $name = $credential['name'] ?? '';
-    return is_string($name) && trim($name) !== '' ? $name : 'Passkey ' . ($index + 1);
+    return is_string($name) && trim($name) !== '' ? $name : language_text('admin.passkey.default_name', ['number' => $index + 1]);
 }
 
 function default_passkey_name(array $credentials): string {
     $names = [];
     foreach ($credentials as $index => $credential) {
         $names[] = displayed_passkey_name($credential, $index);
+        if (!is_string($credential['name'] ?? null) || trim($credential['name']) === '') {
+            $names[] = 'Passkey ' . ($index + 1);
+        }
     }
     $number = 1;
-    while (in_array('Passkey ' . $number, $names, true)) $number++;
-    return 'Passkey ' . $number;
+    while (in_array('Passkey ' . $number, $names, true)
+        || in_array(language_text('admin.passkey.default_name', ['number' => $number]), $names, true)) $number++;
+    return language_text('admin.passkey.default_name', ['number' => $number]);
 }
 
 $admin = require_admin();
@@ -34,7 +38,7 @@ $username = $_SERVER['REQUEST_METHOD'] === 'POST'
     ? ($_POST['username'] ?? '') : ($_GET['username'] ?? '');
 if (!is_string($username) || !preg_match('/^[A-Za-z0-9._-]+$/D', $username)) {
     http_response_code(400);
-    exit('Ungültiger Benutzer.');
+    exit(language_text('admin.passkey.error.invalid_user'));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -204,14 +208,14 @@ $userLock = new UserLock($username, false);
 $user = read_json(USERS_DIR . '/' . $username . '.json');
 if (!$user || ($user['id'] ?? null) !== $username) {
     http_response_code(404);
-    exit('Benutzer nicht gefunden.');
+    exit(language_text('admin.passkey.error.user_not_found'));
 }
 try {
     $credentials = mfa_credentials($user);
 } catch (RuntimeException $e) {
     error_log('SimpleWebAuth: invalid passkey data: ' . $e->getMessage());
     http_response_code(503);
-    exit('Passkeys derzeit nicht verfügbar.');
+    exit(language_text('admin.passkey.error.unavailable'));
 }
 unset($userLock);
 
@@ -222,7 +226,7 @@ foreach ($credentials as $index => $credential) {
     $displayCredentials[] = [
         'id' => $credential['id'],
         'name' => displayed_passkey_name($credential, $index),
-        'created' => is_int($created) && $created > 0 ? date('d.m.Y', $created) : 'Unbekannt',
+        'created' => is_int($created) && $created > 0 ? date('d.m.Y', $created) : language_text('admin.passkey.unknown_date'),
     ];
 }
 require_once __DIR__ . '/../common/templates.php';

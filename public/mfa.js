@@ -26,11 +26,11 @@ async function authenticate() {
         location.href = result.target;
     } catch (error) {
         if (error.message === 'locked') {
-            message.textContent = 'Anmeldung gesperrt. Bitte versuchen Sie es in ' + error.remaining + ' Sekunden erneut.';
+            message.textContent = swaI18n.text('public.login.error.locked', {remaining: error.remaining});
         } else if (error.name === 'NotAllowedError') {
-            message.textContent = 'Passkey-Anmeldung abgebrochen.';
+            message.textContent = swaI18n.text('public.mfa.cancelled');
         } else {
-            message.textContent = 'Passkey-Anmeldung fehlgeschlagen. Bitte erneut versuchen.';
+            message.textContent = swaI18n.text('public.mfa.failed');
         }
     } finally {
         button.disabled = false;

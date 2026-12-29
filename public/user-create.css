@@ -16,6 +16,7 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
 }
 .modal-content h3 { margin-top: 0; }
+.modal-content > form { display: block; }
 .modal-content label:not(.create-admin) { display: block; margin: 10px 0 4px; }
 .modal-content input:not([type=checkbox]) { box-sizing: border-box; width: 100%; padding: 8px; }
 .modal-content .create-admin { display: flex; align-items: center; gap: 6px; margin-top: 10px; }

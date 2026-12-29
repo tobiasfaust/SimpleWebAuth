@@ -1,13 +1,18 @@
 <!doctype html>
-<html lang="de">
+<html lang="{{ language.html }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}SimpleWebAuth{% endblock %}</title>
+    <title>{% block title %}{{ t('common.application.name') }}{% endblock %}</title>
+    {% block language_styles %}<link rel="stylesheet" href="/auth/language.css">{% endblock %}
     {% block styles %}{% endblock %}
 </head>
 <body>
 {% block body %}{% endblock %}
+{% block language_scripts %}
+<div id="swa-language-data" hidden data-locale="{{ language.html }}" data-translations="{{ translations|json_encode }}"></div>
+<script src="/auth/language.js"></script>
+{% endblock %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

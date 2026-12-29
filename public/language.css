@@ -1,0 +1,12 @@
+.language-picker { position: relative; display: inline-block; font-size: 13px; color: #333; }
+.language-picker summary { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; background: #fafafa; cursor: pointer; list-style: none; }
+.language-picker summary::-webkit-details-marker { display: none; }
+.language-picker summary::after { content: ""; width: 0; height: 0; margin-left: 2px; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid currentColor; }
+.language-picker[open] summary::after { transform: rotate(180deg); }
+.language-picker img { width: 20px; height: 14px; object-fit: cover; border: 1px solid #ddd; }
+.language-picker ul { position: absolute; top: 100%; left: 0; margin: 4px 0 0; padding: 4px; min-width: 90px; list-style: none; border: 1px solid #ccc; border-radius: 4px; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,.15); z-index: 1100; }
+.language-picker form { display: block; margin: 0; }
+.language-picker button { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px; border: 0; border-radius: 2px; background: #fff; color: #333; font-size: 13px; cursor: pointer; }
+.language-picker button:hover, .language-picker button[aria-current="true"] { background: #eee; }
+.language-picker summary:focus-visible, .language-picker button:focus-visible { outline: 2px solid #1f3b73; outline-offset: 2px; }
+.public-language { display: flex; justify-content: flex-end; margin-bottom: 12px; }

@@ -38,7 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf = $_POST['csrf'] ?? null;
     if (!is_string($csrf) || !hash_equals($settingsCsrf, $csrf)) {
         http_response_code(403);
-        exit('Ungültige Anfrage.');
+        exit(language_text('admin.settings.error.invalid_request'));
     }
     $action = $_POST['action'] ?? 'save_email';
     if ($action === 'save_email') {
@@ -52,11 +52,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $from_name = trim($_POST['from_name'] ?? '');
 
         if ($smtp_port <= 0 || $smtp_port > 65535) {
-            $error = 'Ungültiger Port.';
+            $error = language_text('admin.settings.error.invalid_port');
         } elseif ($smtp_secure !== 'tls' && $smtp_secure !== 'ssl' && $smtp_secure !== 'none') {
-            $error = 'Ungültige Verschlüsselung (tls, ssl oder none).';
+            $error = language_text('admin.settings.error.invalid_encryption');
         } elseif ($from_address !== '' && !filter_var($from_address, FILTER_VALIDATE_EMAIL)) {
-            $error = 'From-Adresse ist keine gültige E-Mail.';
+            $error = language_text('admin.settings.error.invalid_from');
         }
 
         // PHPMailer requires the plain SMTP password; hashes cannot authenticate.
@@ -71,11 +71,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'from_name' => $from_name
             ];
             if (write_json_assoc($settingsFile, $settings)) {
-                $message = 'Einstellungen gespeichert.';
+                $message = language_text('admin.settings.notice.saved');
                 @file_put_contents($logFile, date('c') . ' SETTINGS_UPDATED category=email ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 $email = $settings['email'];
             } else {
-                $error = 'Konnte Einstellungen nicht speichern.';
+                $error = language_text('admin.settings.error.save');
             }
         }
     } elseif ($action === 'save_global') {
@@ -83,10 +83,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $settings['global'] = $settings['global'] ?? [];
         $settings['global']['autoload_path'] = $autoload_path;
         if (write_json_assoc($settingsFile, $settings)) {
-            $message = 'Globale Einstellungen gespeichert.';
+            $message = language_text('admin.settings.notice.global_saved');
             @file_put_contents($logFile, date('c') . ' SETTINGS_UPDATED category=global ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
         } else {
-            $error = 'Konnte globale Einstellungen nicht speichern.';
+            $error = language_text('admin.settings.error.global_save');
         }
         // refresh local
         $email = array_merge($emailDefaults, ($settings['email'] ?? []));
@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Send test email using current settings (from disk to ensure consistency)
         $test_to = trim($_POST['test_to'] ?? '');
         if ($test_to === '' || !filter_var($test_to, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Bitte eine gültige Empfänger-Adresse angeben.';
+            $error = language_text('admin.settings.error.invalid_recipient');
         } else {
             // Reload fresh settings from disk
             $settings = read_json_assoc($settingsFile);
@@ -103,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Try to load PHPMailer via Composer autoload
             $autoloadLoaded = require_composer_autoload();
             if (!$autoloadLoaded || !class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
-                $error = 'E-Mail konnte nicht gesendet werden. Bitte prüfen Sie das Serverprotokoll.';
+                $error = language_text('admin.settings.error.email_failed');
                 error_log('SimpleWebAuth: PHPMailer is unavailable for test email');
             } else {
                 try {
@@ -127,15 +127,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($fromName === '') { $fromName = 'SimpleWebAuth'; }
                     $mailer->setFrom($from, $fromName);
                     $mailer->addAddress($test_to);
-                    $mailer->Subject = 'Test-E-Mail von SimpleWebAuth';
-                    $mailer->Body = "Dies ist eine Test-E-Mail.\n\nZeit: " . date('c');
-                    $mailer->AltBody = 'Dies ist eine Test-E-Mail.';
+                    $mailer->Subject = language_text('admin.settings.email.subject');
+                    $mailer->Body = language_text('admin.settings.email.body', ['time' => date('c')]);
+                    $mailer->AltBody = language_text('admin.settings.email.alt_body');
 
                     $mailer->send();
-                    $message = 'Test-E-Mail wurde versendet an ' . $test_to . '.';
+                    $message = language_text('admin.settings.notice.email_sent', ['recipient' => $test_to]);
                     @file_put_contents($logFile, date('c') . ' SETTINGS_TEST_EMAIL ok to=' . $test_to . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 } catch (Throwable $ex) {
-                    $error = 'E-Mail konnte nicht gesendet werden. Bitte prüfen Sie das Serverprotokoll.';
+                    $error = language_text('admin.settings.error.email_failed');
                     error_log('SimpleWebAuth test email failed: ' . $ex->getMessage());
                     @file_put_contents($logFile, date('c') . ' SETTINGS_TEST_EMAIL error=' . str_replace("\n", ' ', $ex->getMessage()) . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '-') . "\n", FILE_APPEND | LOCK_EX);
                 }

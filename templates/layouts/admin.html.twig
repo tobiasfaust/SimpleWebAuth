@@ -5,7 +5,7 @@
 {% endblock %}
 {% block body %}
 <div class="container">
-    {% include 'components/admin_welcome.html.twig' with {user: loggedUser|default(null), logoutHref: 'index.php?logout=1'} only %}
+    {% include 'components/admin_welcome.html.twig' with {user: loggedUser|default(null), logoutHref: 'index.php?logout=1', language: language, languages: languages, languageReturn: languageReturn} only %}
     {% block content %}{% endblock %}
 </div>
 {% block modals %}{% endblock %}

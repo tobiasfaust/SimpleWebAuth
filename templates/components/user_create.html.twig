@@ -1,28 +1,33 @@
 <div id="modalCreate" class="modal"{% if not initial %} style="display:none;"{% endif %}>
-    <form id="userCreateForm" class="modal-content" method="post" action="">
-        <h3>{{ initial ? 'Ersten Administrator anlegen' : 'Benutzer anlegen' }}</h3>
+    <div class="modal-content">
+    {% if initial %}
+        <div class="public-language">{% include 'components/language_picker.html.twig' %}</div>
+    {% endif %}
+    <form id="userCreateForm" method="post" action="">
+        <h3>{{ t(initial ? 'common.user.create_initial' : 'common.user.create') }}</h3>
         {% if initial %}
         <input type="hidden" name="action" value="initial_create">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="return" value="{{ target }}">
         {% endif %}
-        <label for="createUsername">Benutzername</label>
-        <input type="text" id="createUsername" name="username" value="{{ username }}" placeholder="username" required>
-        <label for="createEmail">Email</label>
-        <input type="email" id="createEmail" name="email" value="{{ email }}" placeholder="name@example.com">
-        <label for="createPw1">Passwort</label>
+        <label for="createUsername">{{ t('common.field.username') }}</label>
+        <input type="text" id="createUsername" name="username" value="{{ username }}" placeholder="{{ t('common.field.username_placeholder') }}" required>
+        <label for="createEmail">{{ t('common.field.email') }}</label>
+        <input type="email" id="createEmail" name="email" value="{{ email }}" placeholder="{{ t('common.example.email') }}">
+        <label for="createPw1">{{ t('common.field.password') }}</label>
         <div class="input-group">
-            <input type="password" id="createPw1" name="password" placeholder="Passwort" autocomplete="new-password" required>
+            <input type="password" id="createPw1" name="password" placeholder="{{ t('common.field.password') }}" autocomplete="new-password" required>
         </div>
         <div class="input-group">
-            <input type="password" id="createPw2" name="password2" placeholder="Passwort wiederholen" autocomplete="new-password" required>
+            <input type="password" id="createPw2" name="password2" placeholder="{{ t('common.field.repeat_password') }}" autocomplete="new-password" required>
         </div>
-        <div class="hint">Mindestens 3 Gruppen: Großbuchstaben, Kleinbuchstaben, Zahlen, Sonderzeichen.</div>
-        <label class="create-admin"><input type="checkbox" id="createAdmin" name="swa_admin" value="1"{% if initial %} checked disabled{% endif %}> SWA-Administrator</label>
+        <div class="hint">{{ t('common.password.complexity_hint') }}</div>
+        <label class="create-admin"><input type="checkbox" id="createAdmin" name="swa_admin" value="1"{% if initial %} checked disabled{% endif %}> {{ t('common.role.swa_admin') }}</label>
         <div class="modal-actions">
-            <button id="createSave" type="submit">Speichern</button>
-            {% if not initial %}<button id="createCancel" type="button" class="secondary">Abbrechen</button>{% endif %}
+            <button id="createSave" type="submit">{{ t('common.action.save') }}</button>
+            {% if not initial %}<button id="createCancel" type="button" class="secondary">{{ t('common.action.cancel') }}</button>{% endif %}
         </div>
         <div id="createHint" class="hint" role="status">{{ error }}</div>
     </form>
+    </div>
 </div>

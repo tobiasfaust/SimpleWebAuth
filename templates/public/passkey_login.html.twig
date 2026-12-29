@@ -1,11 +1,11 @@
 {% extends 'layouts/public.html.twig' %}
-{% block title %}Passkey-Anmeldung{% endblock %}
+{% block title %}{{ t('public.passkey.title') }}{% endblock %}
 {% block content %}
-<h1>Passkey bestätigen</h1>
-<p>Bestätigen Sie Ihre Anmeldung mit Ihrem Passkey.</p>
-<button type="button" id="passkey">Mit Passkey anmelden</button>
+<h1>{{ t('public.passkey.heading') }}</h1>
+<p>{{ t('public.passkey.description') }}</p>
+<button type="button" id="passkey">{{ t('public.passkey.sign_in') }}</button>
 <p id="message" role="status"></p>
-<p><a href="/auth/check.php">Zurück zur Anmeldung</a></p>
+<p><a href="/auth/check.php">{{ t('public.login.back') }}</a></p>
 {% endblock %}
 {% block scripts %}
 <script src="/auth/webauthn.js"></script>

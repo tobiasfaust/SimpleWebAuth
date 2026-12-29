@@ -276,13 +276,33 @@ Die PHP-Einstiegspunkte in `public/` und `admin/` verarbeiten Anfragen,
 prüfen Berechtigungen und bereiten Daten vor. HTML liegt ausschließlich in
 `templates/`, auch die Passwort-Reset-Mail und die Seite für verweigerten
 Zugriff. `common/templates.php` lädt Twig und rendert explizit übergebene
-Daten; Templates greifen nicht auf PHP-Funktionen, Cookies oder Dateien zu.
+Daten; Templates haben keinen direkten Zugriff auf Cookies oder Dateien.
 
 - `templates/base.html.twig`: gemeinsames HTML-Grundgerüst.
 - `templates/layouts/`: Layouts für öffentliche Seiten und Administration.
 - `templates/components/`: wiederverwendbare Formulare, Meldungen und
   Verwaltungsbausteine.
 - `templates/public/`, `templates/admin/`, `templates/email/`: Seiten und Mail.
+- `templates/language/deu.json`, `templates/language/eng.json`: deutsche und
+  englische Texte für Templates, Backend-Meldungen und Browserlogik.
+
+Die Sprachauswahl neben dem Logout zeigt Flagge, ISO-639-2-Kürzel (`DEU`,
+`ENG`) und einen Dropdown-Pfeil. Auf öffentlichen Formularseiten ist derselbe
+Baustein ebenfalls verfügbar. Die Auswahl wird per POST über
+`/auth/language.php` in einem sicheren, HTTP-only Cookie für ein Jahr
+gespeichert; die aktuelle Seite einschließlich Query-Parametern bleibt
+erhalten. Ohne Auswahl wird Deutsch verwendet.
+
+Sprachdateien sind flache JSON-Mappings mit projektweit eindeutigen,
+hierarchischen Schlüsseln, beispielsweise
+`admin.user.header.username` oder `admin.user.header.frigaterole`.
+Alle Sprachen müssen dieselben Schlüssel und Platzhalter enthalten.
+Neue Texte in beiden Dateien ergänzen; Twig verwendet
+`t('admin.user.header.username')`, PHP `language_text(...)` und
+JavaScript `swaI18n.text(...)`. Dynamische Werte werden über `{name}`-Platzhalter
+eingesetzt, nicht durch HTML in den Sprachdateien. Fehlende Schlüssel oder
+Platzhalter führen zu einem expliziten Fehler. Für Browsermeldungen werden
+nur die zur jeweiligen Seite gehörenden Texte bereitgestellt.
 
 Twig verwendet automatisches HTML-Escaping und strikte Variablenprüfung.
 Daten werden unescaped vom Backend übergeben; kein `raw` für Benutzerdaten.
@@ -326,7 +346,17 @@ Verfügbare Themen: `common`, `users`, `login`, `setup`, `reset`, `admin`,
 `webauthn`, `frigate`, `targets` und `templates`.
 
 Die `templates`-Suite prüft Twig-Kompilierung, Escaping, die Trennung von
-PHP und HTML sowie die ausgelagerten Browser-Skripte.
+PHP und HTML, die ausgelagerten Browser-Skripte sowie Sprachauswahl,
+Mapping-Konsistenz und englische Seiten, Meldungen und E-Mails.
+Der ergänzende DOM-Test benötigt Node.js und `jsdom`. Beide sind im
+Entwicklungsimage vorhanden:
+
+```sh
+docker compose exec -T apache-dev node /opt/SimpleWebAuth/tests/language_dom_test.js
+```
+
+Er prüft das Dropdown einschließlich Escape/Außenklick sowie übersetzte
+Browsermeldungen mit den tatsächlich gerenderten Twig-Seiten und JavaScript-Dateien.
 
 Die Suite ist thematisch in Dateien für Benutzer, Ersteinrichtung, Anmeldung,
 Passwort-Reset, Administration, WebAuthn und Frigate aufgeteilt. Sie prüft

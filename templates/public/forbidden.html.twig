@@ -1,5 +1,5 @@
 {% extends 'base.html.twig' %}
-{% block title %}Zugriff verboten{% endblock %}
+{% block title %}{{ t('public.forbidden.title') }}{% endblock %}
 {% block body %}
-<main><h1>Zugriff verboten</h1><p>Der Zugriff ist nicht gestattet.</p></main>
+<main><h1>{{ t('public.forbidden.title') }}</h1><p>{{ t('public.forbidden.description') }}</p></main>
 {% endblock %}

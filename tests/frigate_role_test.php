@@ -10,6 +10,7 @@ copy(__DIR__ . '/../common/admin_auth.php', $dir . '/common/admin_auth.php');
 copy(__DIR__ . '/../common/access_control.php', $dir . '/common/access_control.php');
 copy(__DIR__ . '/../common/user_create.php', $dir . '/common/user_create.php');
 copy(__DIR__ . '/../common/templates.php', $dir . '/common/templates.php');
+copy(__DIR__ . '/../common/language.php', $dir . '/common/language.php');
 copy(__DIR__ . '/../common/mfa.php', $dir . '/common/mfa.php');
 copy(__DIR__ . '/../common/webauthn.php', $dir . '/common/webauthn.php');
 file_put_contents($dir . '/config/secret.key', 'test-secret');
@@ -61,6 +62,7 @@ try {
     unlink($dir . '/common/access_control.php');
     unlink($dir . '/common/user_create.php');
     unlink($dir . '/common/templates.php');
+    unlink($dir . '/common/language.php');
     unlink($dir . '/common/mfa.php');
     unlink($dir . '/common/webauthn.php');
     foreach (['admin', 'common', 'config/users', 'config', 'audit'] as $name) rmdir($dir . '/' . $name);

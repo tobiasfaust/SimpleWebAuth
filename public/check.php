@@ -28,7 +28,7 @@ function deny(string $logFile, string $reason) {
 }
 
 function render_lockout(string $target, int $remaining): void {
-    render_login($target, 'Anmeldung gesperrt. Bitte versuchen Sie es in ' . $remaining . ' Sekunden erneut.');
+    render_login($target, language_text('public.login.error.locked', ['remaining' => $remaining]));
 }
 
 function render_passkey_login(): void {
@@ -39,7 +39,7 @@ $target = isset($_GET['return']) ? $_GET['return'] : ($_POST['return'] ?? '/fhem
 if (!is_string($target) || !str_starts_with($target, '/') || str_starts_with($target, '//')
     || preg_match('/[\\\\\r\n]/', $target)) {
     http_response_code(400);
-    exit('Ungültiges Anmeldeziel.');
+    exit(language_text('public.login.error.invalid_target'));
 }
 
 try {
@@ -58,7 +58,7 @@ try {
             $submitted = $_POST['csrf'] ?? null;
             if (!is_string($submitted) || !hash_equals($csrf, $submitted)) {
                 http_response_code(403);
-                $error = 'Die Anfrage ist ungültig. Bitte laden Sie die Seite neu.';
+                $error = language_text('public.login.error.invalid_request');
             } else {
                 $result = create_initial_admin($_POST);
                 if ($result === 'ok') {
@@ -69,15 +69,15 @@ try {
                 }
                 if ($result === 'setup_complete') {
                     http_response_code(409);
-                    exit('Die Ersteinrichtung wurde bereits abgeschlossen.');
+                    exit(language_text('public.login.error.setup_complete'));
                 }
                 http_response_code(400);
                 $errors = [
-                    'invalid_username' => 'Der Benutzername ist ungültig.',
-                    'password_mismatch' => 'Die Passwörter stimmen nicht überein.',
-                    'password_weak' => 'Das Passwort ist zu schwach.',
+                    'invalid_username' => language_text('public.login.error.invalid_username'),
+                    'password_mismatch' => language_text('public.login.error.password_mismatch'),
+                    'password_weak' => language_text('public.login.error.password_weak'),
                 ];
-                $error = $errors[$result] ?? 'Der Benutzer konnte nicht angelegt werden.';
+                $error = $errors[$result] ?? language_text('public.login.error.create_user');
             }
         }
         render_login($target, null, $csrf, $error, $_POST);
@@ -85,18 +85,18 @@ try {
     }
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'initial_create') {
         http_response_code(409);
-        exit('Die Ersteinrichtung wurde bereits abgeschlossen.');
+        exit(language_text('public.login.error.setup_complete'));
     }
 } catch (RuntimeException $e) {
     error_log('SimpleWebAuth: initial setup unavailable: ' . $e->getMessage());
     http_response_code(503);
-    exit('Anmeldung derzeit nicht möglich.');
+    exit(language_text('public.login.error.unavailable'));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Forgot password flow
     if (isset($_POST['action']) && $_POST['action'] === 'forgot') {
-        $forgotMessage = 'Falls ein entsprechendes Konto existiert und E-Mail-Zustellung möglich ist, erhalten Sie eine Nachricht.';
+        $forgotMessage = language_text('public.login.forgot_notice');
         $username = trim($_POST['username'] ?? '');
         if ($username === '' || !preg_match('/^[A-Za-z0-9._-]+$/', $username)) {
             render_login($target, $forgotMessage);
@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } catch (RuntimeException $e) {
             error_log('SimpleWebAuth: unable to lock user state: ' . $e->getMessage());
             http_response_code(503);
-            render_login($target, 'Anmeldung derzeit nicht möglich.');
+            render_login($target, language_text('public.login.error.unavailable'));
             exit;
         }
         $userJsonPath = USERS_DIR . '/' . $username . '.json';
@@ -154,11 +154,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $settings = read_json_assoc(SETTINGS_PATH);
             $emailCfg = $settings['email'] ?? [];
             $resetLink = (isset($_SERVER['REQUEST_SCHEME']) ? $_SERVER['REQUEST_SCHEME'] : 'https') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/auth/passwordreset.php?token=' . urlencode($token);
-            $subject = 'Passwort zurücksetzen';
-            $textBody = "Sie erhalten diese E-Mail, weil die Funktion 'Passwort vergessen' auf SimpleWebAuth verwendet wurde.\n\n".
-                   "Der Link ist 15 Minuten gültig.\n\n".
-                   "Klicken Sie hier, um Ihr Passwort zurückzusetzen:\n" . $resetLink . "\n\n".
-                   "Wenn Sie diese Anfrage nicht gestellt haben, ignorieren Sie bitte diese E-Mail.";
+            $subject = language_text('public.reset.email.subject');
+            $textBody = language_text('public.reset.email.body', ['resetLink' => $resetLink]);
             $htmlBody = template_html('email/password_reset.html.twig', ['resetLink' => $resetLink]);
 
             require_composer_autoload();
@@ -216,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($secret === '') {
             error_log('SimpleWebAuth: secret key unavailable for password login');
             http_response_code(503);
-            render_login($target, 'Anmeldung derzeit nicht möglich.');
+            render_login($target, language_text('public.login.error.unavailable'));
             exit;
         }
 
@@ -242,7 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($remaining > 0) {
                 render_lockout($target, $remaining);
             } else {
-                render_login($target, 'Passwort falsch.');
+                render_login($target, language_text('public.login.error.wrong_password'));
             }
             exit;
         }
@@ -273,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (RuntimeException $e) {
         error_log('SimpleWebAuth login attempt tracking failed: ' . $e->getMessage());
         http_response_code(503);
-        render_login($target, 'Anmeldung derzeit nicht möglich.');
+        render_login($target, language_text('public.login.error.unavailable'));
         exit;
     }
 

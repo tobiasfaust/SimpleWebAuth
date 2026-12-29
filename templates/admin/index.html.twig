@@ -1,10 +1,10 @@
 {% extends 'layouts/admin.html.twig' %}
-{% block title %}Admin Dashboard{% endblock %}
+{% block title %}{{ t('admin.dashboard.title') }}{% endblock %}
 {% block content %}
-<h1>Admin Dashboard</h1>
+<h1>{{ t('admin.dashboard.title') }}</h1>
 <nav>
-    <a href="users.php">Userverwaltung</a>
-    <a href="audit.php">Audit-Log</a>
-    <a href="settings.php">Einstellungen</a>
+    <a href="users.php">{{ t('admin.user.title') }}</a>
+    <a href="audit.php">{{ t('admin.dashboard.audit') }}</a>
+    <a href="settings.php">{{ t('admin.settings.title') }}</a>
 </nav>
 {% endblock %}

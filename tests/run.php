@@ -35,10 +35,12 @@ try {
                 throw new RuntimeException('Cannot copy test source');
             }
         }
-        $templates = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator(__DIR__ . '/../templates', FilesystemIterator::SKIP_DOTS)
+    }
+    foreach (['templates', 'public/flags'] as $directory) {
+        $sources = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator(__DIR__ . '/../' . $directory, FilesystemIterator::SKIP_DOTS)
         );
-        foreach ($templates as $source) {
+        foreach ($sources as $source) {
             $relative = substr($source->getPathname(), strlen(__DIR__ . '/../'));
             $destination = $fixture . '/' . $relative;
             if (!is_dir(dirname($destination)) && !mkdir(dirname($destination), 0700, true)) {
